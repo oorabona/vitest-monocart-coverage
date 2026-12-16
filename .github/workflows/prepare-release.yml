@@ -47,11 +47,26 @@ jobs:
           if [[ -n "$PRERELEASE_ID" ]]; then
             args+=("--preRelease=$PRERELEASE_ID")
           fi
+          base=$(git rev-parse HEAD)
           pnpm release:prepare "${args[@]}"
-          git diff --binary -- package.json CHANGELOG.md > "$RUNNER_TEMP/release.patch"
-          test -s "$RUNNER_TEMP/release.patch"
+          if [[ "$(git rev-parse HEAD)" != "$base" ]]; then
+            echo 'Release preparation must not create commits.' >&2
+            exit 1
+          fi
+          version=$(jq -er .version package.json)
+          previous_version=$(git show HEAD:package.json | jq -er .version)
+          if [[ "$version" == "$previous_version" ]] ||
+            git diff --quiet HEAD -- CHANGELOG.md ||
+            ! grep -Fq "## [$version]" CHANGELOG.md; then
+            echo 'The release must update both the version and its changelog notes.' >&2
+            exit 1
+          fi
+          printf '%s\n' "$base" > "$RUNNER_TEMP/release-base.txt"
+          git diff --binary HEAD -- package.json CHANGELOG.md > "$RUNNER_TEMP/release.patch"
       - uses: actions/upload-artifact@v4
         with:
           name: release-patch
-          path: ${{ runner.temp }}/release.patch
+          path: |
+            ${{ runner.temp }}/release.patch
+            ${{ runner.temp }}/release-base.txt
           if-no-files-found: error

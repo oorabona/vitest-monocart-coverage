@@ -158,10 +158,11 @@ pnpm republish
 
 Run **Prepare Release** manually from `main`. Choose a patch, minor, major or
 prerelease increment. For a prerelease, you can also provide an identifier such
-as `rc`. Download the `release-patch` artifact and apply `release.patch` on a
-branch with `git apply release.patch`. Review `package.json` and `CHANGELOG.md`
-in the version pull request. The workflow runs with read-only permissions and
-leaves the commit, tags and npm registry untouched.
+as `rc`. Download the `release-patch` artifact. Fetch `main` and branch from the
+commit in `release-base.txt` before applying `release.patch` with `git apply`.
+Review `package.json` and `CHANGELOG.md` in the version pull request. The workflow
+runs with read-only permissions, needs no npm credentials, and leaves the commit,
+tags and npm registry untouched.
 
 ### 🚀 CI & Release (`ci.yml`)
 
@@ -337,9 +338,10 @@ flowchart TD
 
 ## Configuration Requirements
 
-All workflows require these **GitHub Secrets**:
-- `GITHUB_TOKEN`: Default token (automatic)
-- `NPM_TOKEN`: npm token with publish rights
+GitHub Actions provides `GITHUB_TOKEN` automatically. Prepare Release uses
+read-only access. Standard Publish uses npm trusted publishing, so the npm
+package must trust this repository's `publish.yml` workflow. Any recovery
+workflow that publishes to npm also needs registry authorization.
 
 ## Best Practices
 
