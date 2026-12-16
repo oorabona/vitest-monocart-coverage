@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const source = resolve(process.cwd())
+const script = fileURLToPath(new URL('./prepare-release.sh', import.meta.url))
+const base = '4383986dda857c28f82cbb881c0b5bf76de4cca1'
+const releaseFiles = ['CHANGELOG.md', 'package.json']
+
+test('prepares the requested version and a reversible patch without creating commits or tags', async (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), 'prepare-monocart-release-'))
+  t.after(() => rmSync(tmp, { recursive: true, force: true }))
+  const repo = join(tmp, 'repo')
+  const env = { ...process.env }
+  for (const name of ['GH_TOKEN', 'GITHUB_TOKEN', 'NODE_AUTH_TOKEN', 'NPM_TOKEN']) delete env[name]
+  execFileSync('git', ['clone', '--quiet', '--shared', '--no-checkout', source, repo], { env })
+  const git = (...args) => execFileSync('git', args, { cwd: repo, env, encoding: 'utf8' }).trim()
+  git('switch', '--quiet', '--force-create', 'main', base)
+  symlinkSync(join(source, 'node_modules'), join(repo, 'node_modules'), 'dir')
+  const gitState = () => git('for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads', 'refs/tags')
+  const originalRefs = gitState()
+
+  for (const [type, identifier, expected] of [
+    ['patch', '', '4.0.1'],
+    ['minor', '', '4.1.0'],
+    ['major', '', '5.0.0'],
+    ['prerelease', '', '4.0.1-0'],
+    ['prerelease', 'rc', '4.0.1-rc.0'],
+    ['prerelease', '0', '4.0.1-0.0'],
+  ]) {
+    await t.test(`${type} ${identifier} prepares ${expected}`.replace('  ', ' '), () => {
+      git('restore', '--source', base, '--', ...releaseFiles)
+      const artifacts = join(tmp, expected)
+      mkdirSync(artifacts)
+      execFileSync('bash', [script, type, identifier, artifacts], { cwd: repo, env, stdio: 'pipe' })
+      const patch = join(artifacts, 'release.patch')
+      assert.equal(readFileSync(join(artifacts, 'release-base.txt'), 'utf8').trim(), base)
+      assert.equal(JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).version, expected)
+      assert.ok(readFileSync(join(repo, 'CHANGELOG.md'), 'utf8').includes(`## [${expected}]`))
+      assert.deepEqual(git('diff', '--name-only', 'HEAD').split('\n'), releaseFiles)
+      assert.equal(git('rev-parse', 'HEAD'), base)
+      assert.equal(gitState(), originalRefs)
+      git('apply', '--reverse', '--check', patch)
+    })
+  }
+
+  for (const [type, identifier, expected] of [
+    ['unknown', '', 'Invalid version increment.'],
+    ['patch', 'rc', 'Select the prerelease increment to use an identifier.'],
+  ]) {
+    await t.test(`rejects ${type} ${identifier} without an artifact`.replace('  ', ' '), () => {
+      git('restore', '--source', base, '--', ...releaseFiles)
+      const artifacts = join(tmp, `invalid-${type}`)
+      mkdirSync(artifacts)
+      const run = spawnSync('bash', [script, type, identifier, artifacts], {
+        cwd: repo,
+        env,
+        encoding: 'utf8',
+      })
+      assert.equal(run.status, 1)
+      assert.ok(run.stderr.includes(expected))
+      assert.deepEqual(readdirSync(artifacts), [])
+      assert.equal(git('diff', '--name-only', 'HEAD'), '')
+      assert.equal(gitState(), originalRefs)
+    })
+  }
+})

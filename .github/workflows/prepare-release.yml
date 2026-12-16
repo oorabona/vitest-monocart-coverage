@@ -34,35 +34,7 @@ jobs:
         env:
           RELEASE_TYPE: ${{ inputs.release_type }}
           PRERELEASE_ID: ${{ inputs.preid }}
-        run: |
-          case "$RELEASE_TYPE" in
-            patch|minor|major|prerelease) ;;
-            *) echo 'Invalid version increment.' >&2; exit 1 ;;
-          esac
-          if [[ -n "$PRERELEASE_ID" && "$RELEASE_TYPE" != prerelease ]]; then
-            echo 'Select the prerelease increment to use an identifier.' >&2
-            exit 1
-          fi
-          args=(--increment "$RELEASE_TYPE")
-          if [[ -n "$PRERELEASE_ID" ]]; then
-            args+=("--preRelease=$PRERELEASE_ID")
-          fi
-          base=$(git rev-parse HEAD)
-          pnpm release:prepare "${args[@]}"
-          if [[ "$(git rev-parse HEAD)" != "$base" ]]; then
-            echo 'Release preparation must not create commits.' >&2
-            exit 1
-          fi
-          version=$(jq -er .version package.json)
-          previous_version=$(git show HEAD:package.json | jq -er .version)
-          if [[ "$version" == "$previous_version" ]] ||
-            git diff --quiet HEAD -- CHANGELOG.md ||
-            ! grep -Fq "## [$version]" CHANGELOG.md; then
-            echo 'The release must update both the version and its changelog notes.' >&2
-            exit 1
-          fi
-          printf '%s\n' "$base" > "$RUNNER_TEMP/release-base.txt"
-          git diff --binary HEAD -- package.json CHANGELOG.md > "$RUNNER_TEMP/release.patch"
+        run: bash .github/scripts/prepare-release.sh "$RELEASE_TYPE" "$PRERELEASE_ID" "$RUNNER_TEMP"
       - uses: actions/upload-artifact@v4
         with:
           name: release-patch
