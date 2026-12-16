@@ -79,7 +79,7 @@ jobs:
 
       # Download pre-built artifact for this commit
       - name: Download dist artifact  
-        uses: dawidd6/action-download-artifact@v6
+        uses: dawidd6/action-download-artifact@v28
         with:
           workflow: ci.yml
           commit: ${{ steps.tag.outputs.target_tag }}
