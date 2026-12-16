@@ -18,6 +18,7 @@ updates:
           - "@oorabona/release-it-preset"
           - release-it
           - magicast
+          - picomatch # Also resolved by release-it through tinyglobby.
         update-types:
           - minor
           - patch
