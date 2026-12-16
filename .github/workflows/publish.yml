@@ -136,19 +136,24 @@ jobs:
         with:
           name: verified-release
           path: ${{ runner.temp }}/package
-      - name: Verify the artifact and publish it to npm
+      - name: Verify the downloaded package artifact
+        id: verify-artifact
         env:
-          GH_TOKEN: ${{ github.token }}
           RELEASE_DIGEST: ${{ needs.pack.outputs.digest }}
           RELEASE_VERSION: ${{ needs.pack.outputs.version }}
-          RELEASE_TAG: ${{ needs.pack.outputs.tag }}
-          RELEASE_SHA: ${{ needs.pack.outputs.sha }}
-          NPM_DIST_TAG: ${{ needs.pack.outputs.dist-tag }}
         run: |
           archive="$RUNNER_TEMP/package/release-package/release.tgz"
           printf '%s  %s\n' "$RELEASE_DIGEST" "$archive" | sha256sum --check
           tar -xOf "$archive" package/package.json | jq -e --arg version "$RELEASE_VERSION" \
             '.name == "@oorabona/vitest-monocart-coverage" and .version == $version and .private != true'
+          tar -tf "$archive" | grep -Fx 'package/dist/index.js' > /dev/null
+      - name: Verify the tag still refers to the admitted commit
+        id: verify-tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.pack.outputs.tag }}
+          RELEASE_SHA: ${{ needs.pack.outputs.sha }}
+        run: |
           ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG")
           type=$(jq -er '.object.type' <<< "$ref")
           object=$(jq -er '.object.sha' <<< "$ref")
@@ -158,7 +163,11 @@ jobs:
             object=$(jq -er '.object.sha' <<< "$ref")
           done
           [[ "$type" == commit && "$object" == "$RELEASE_SHA" ]]
-          npm publish "$archive" --ignore-scripts --provenance --access public \
+      - name: Publish the verified package to npm
+        env:
+          NPM_DIST_TAG: ${{ needs.pack.outputs.dist-tag }}
+        run: |
+          npm publish "$RUNNER_TEMP/package/release-package/release.tgz" --ignore-scripts --provenance --access public \
             --registry=https://registry.npmjs.org/ --tag "$NPM_DIST_TAG"
 
   github-release:

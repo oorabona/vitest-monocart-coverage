@@ -17,9 +17,9 @@ Release workflows are launched manually from `main`.
 
 Notes already entered under `[Unreleased]` become the version notes. If that
 section is empty, preparation generates notes from commits since the current
-version tag. Preparation refuses to overwrite an existing version or advance
-past a prepared version that has not been tagged. It uses read-only permissions
-and leaves repository tags and npm untouched.
+version tag. Preparation requires the current version to have a tag in the
+branch history and preserves already documented versions. It uses read-only
+permissions and leaves repository tags and npm untouched.
 
 ## Publish a prepared version
 

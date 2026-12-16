@@ -91,6 +91,20 @@ test('historical GitHub repair cannot ask for npm credentials or a CI fallback',
   assert.equal(plan.existingObject, tagObject)
 })
 
+test('exceptional recovery refuses a missing or invalid tag and requires a tested target', async () => {
+  const { options, gitResults } = fixture('exceptional')
+  assert.equal((await planRelease(options)).existingObject, tagObject)
+  await assert.rejects(planRelease({ ...options, sha: 'short' }), /complete release commit/)
+  await assert.rejects(planRelease({ ...options, api: async () => ({ workflow_runs: [] }) }), /no successful main CI/)
+  gitResults.set(`show ${sha}:package.json`, JSON.stringify({ ...manifest, version: '4.0.2' }))
+  await assert.rejects(planRelease(options), /tag version does not match/)
+  gitResults.set(`show ${sha}:package.json`, JSON.stringify(manifest))
+  gitResults.set('rev-list --first-parent origin/main', '3'.repeat(40))
+  await assert.rejects(planRelease(options), /first-parent history/)
+  gitResults.delete('rev-parse --verify refs/tags/v4.0.1^{commit}')
+  await assert.rejects(planRelease(options), /refs\/tags\/v4\.0\.1/)
+})
+
 test('prereleases select a non-latest npm tag and release notes are version-specific', () => {
   assert.equal(versionInfo('4.0.1-rc.0').distTag, 'rc')
   assert.equal(versionInfo('4.0.1-0').distTag, 'next')
