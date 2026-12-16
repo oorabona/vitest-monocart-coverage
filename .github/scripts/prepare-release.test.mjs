@@ -125,4 +125,22 @@ test('prepares the requested version and a reversible patch without creating com
     assert.deepEqual(readdirSync(artifacts), [])
     assert.equal(gitState(), originalRefs)
   })
+
+  await t.test('refuses a target tag even without a target changelog section', () => {
+    git('restore', '--source', base, '--', ...releaseFiles)
+    const packagePath = join(repo, 'package.json')
+    const pkg = JSON.parse(readFileSync(packagePath, 'utf8'))
+    writeFileSync(packagePath, JSON.stringify({ ...pkg, version: '3.0.0' }, null, 2))
+    const changelogPath = join(repo, 'CHANGELOG.md')
+    writeFileSync(changelogPath, readFileSync(changelogPath, 'utf8').replace(/^## \[3\.0\.1\].*$/m, '## [Earlier release]'))
+    const artifacts = join(tmp, 'existing-target-tag')
+    mkdirSync(artifacts)
+    const run = spawnSync(process.execPath, [script, 'patch', '', artifacts], {
+      cwd: repo, env, encoding: 'utf8',
+    })
+    assert.equal(run.status, 1)
+    assert.match(run.stderr, /target tag v3\.0\.1 already exists/)
+    assert.deepEqual(readdirSync(artifacts), [])
+    assert.equal(gitState(), originalRefs)
+  })
 })

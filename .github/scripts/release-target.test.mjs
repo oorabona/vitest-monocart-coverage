@@ -21,6 +21,7 @@ function fixture(mode = 'new') {
     mode,
     ref: 'refs/heads/main',
     sha,
+    workflowSha: sha,
     requestedTag: 'v4.0.1',
     repository,
     git: (...args) => {
@@ -39,6 +40,7 @@ function fixture(mode = 'new') {
       assert.equal(version, '4.0.1')
       return false
     },
+    latestVersion: async () => '4.0.0',
   }
   return { gitResults, options }
 }
@@ -46,7 +48,7 @@ function fixture(mode = 'new') {
 test('admits a prepared version on main only with exact successful push CI', async () => {
   const { options, gitResults } = fixture()
   assert.deepEqual(await planRelease(options), {
-    version: '4.0.1', tag: 'v4.0.1', prerelease: false, distTag: 'latest', sha, existingObject: null,
+    version: '4.0.1', tag: 'v4.0.1', prerelease: false, distTag: 'latest', sha, existingObject: null, provenance: true,
   })
   await assert.rejects(planRelease({ ...options, ref: 'refs/heads/release' }), /from main/)
   await assert.rejects(planRelease({ ...options, ref: 'refs/tags/v4.0.1' }), /from main/)
@@ -76,6 +78,8 @@ test('existing lightweight and annotated tags never authorize a new tag', async 
 test('npm retry uses a tested tag commit and rejects an already published version', async () => {
   const { options, gitResults } = fixture('retry')
   assert.equal((await planRelease(options)).sha, sha)
+  assert.equal((await planRelease({ ...options, latestVersion: async () => '4.0.2' })).distTag, 'recovered')
+  assert.equal((await planRelease({ ...options, workflowSha: '3'.repeat(40) })).provenance, false)
   await assert.rejects(planRelease({ ...options, sha: '3'.repeat(40) }), /does not point to the requested commit/)
   await assert.rejects(planRelease({ ...options, isPublished: async () => true }), /already on npm/)
   await assert.rejects(planRelease({ ...options, api: async () => ({ workflow_runs: [] }) }), /no successful main CI/)
@@ -110,10 +114,15 @@ test('prereleases select a non-latest npm tag and release notes are version-spec
   assert.equal(versionInfo('4.0.1-0').distTag, 'next')
   assert.equal(versionInfo('4.0.1-latest.0').distTag, 'next')
   assert.equal(versionInfo('4.0.1-v1.0').distTag, 'next')
+  assert.equal(versionInfo('4.0.1-x.0').distTag, 'next')
+  assert.equal(versionInfo('4.0.1-v8engine.0').distTag, 'v8engine')
+  assert.equal(versionInfo('4.0.1-123beta.0').distTag, '123beta')
   assert.equal(versionInfo('4.0.1-RC.0').distTag, 'RC')
   assert.equal(releaseNotes('## [4.0.1] - date\n\n- Fix\n\n## [4.0.0]\n\nOld', '4.0.1'), '- Fix')
   assert.equal(
     releaseNotes('## [4.0.1]\n\n```markdown\n## Example\n```\n\nStill in the notes.\n\n## [4.0.0]\n', '4.0.1'),
     '```markdown\n## Example\n```\n\nStill in the notes.',
   )
+  assert.equal(releaseNotes('## [4.0.1]\n\n- [Fix]\n\n## [4.0.0]\n\n[Fix]: https://example.com/fix', '4.0.1'),
+    '- [Fix]\n\n[Fix]: https://example.com/fix')
 })

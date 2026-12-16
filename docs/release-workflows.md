@@ -33,6 +33,10 @@ verifies the package identity and checksum and publishes the archive without
 executing its lifecycle scripts. Stable releases use npm `latest`.
 Prereleases use the version identifier or `next`.
 
+npm provenance is generated when the workflow runs on the release commit.
+If `main` has moved since that commit, the same exact-CI and artifact checks
+apply and the workflow suppresses the provenance statement for the later SHA.
+
 The workflow creates an annotated tag at the verified commit before publishing
 to npm, then creates the GitHub release. The npm package must trust
 `publish.yml` in this repository. A standard release leaves existing tags
@@ -43,7 +47,8 @@ untouched.
 - If npm publication failed after the tag was created, run **Publish** with
   `retry` and supply the existing tag. The tag must resolve to a commit on
   `main` with successful CI for that exact SHA. A retry leaves the tag and
-  the branch unchanged. If an old tag has no recorded exact CI, npm retry is
+  the branch unchanged. A retry of an older stable version uses `recovered`
+  to preserve `latest`. If an old tag has no recorded exact CI, npm retry is
   unavailable for that tag.
 - If only the GitHub release needs repair, run **Repair GitHub Release** with
   the existing tag. It can repair historical GitHub releases and does not
@@ -58,6 +63,8 @@ Send any version or changelog changes through a pull request before running it.
 This operation changes GitHub only. An already published npm version is
 immutable.
 
-The `pnpm release:auto`, `pnpm release`, `pnpm hotfix`, `pnpm retry-publish`,
-and `pnpm republish` shortcuts dispatch the corresponding workflows through the
-authenticated GitHub CLI. For npm retry, select `retry` in **Publish**.
+The local `pnpm release`, `pnpm release:auto`, and `pnpm hotfix` shortcuts
+prepare version files and output a patch without publishing. `pnpm retry-publish`
+and `pnpm republish` dispatch the GitHub repair and exceptional workflows
+through the authenticated GitHub CLI. For npm retry, select `retry` in
+**Publish**.

@@ -40,11 +40,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ steps.target.outputs.tag }}
           PRERELEASE: ${{ steps.target.outputs.prerelease }}
+          HAS_NOTES: ${{ steps.target.outputs.hasNotes }}
         run: |
           args=(--title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes.md")
           if [[ "$PRERELEASE" == true ]]; then args+=(--prerelease); fi
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release edit "$RELEASE_TAG" "${args[@]}"
+            if [[ "$HAS_NOTES" == true ]]; then
+              gh release edit "$RELEASE_TAG" "${args[@]}"
+            fi
           else
             gh release create "$RELEASE_TAG" --verify-tag "${args[@]}"
           fi

@@ -1,13 +1,14 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
 const require = createRequire(import.meta.url)
 const semver = createRequire(require.resolve('release-it'))('semver')
 const presetConfig = require.resolve('@oorabona/release-it-preset/config/default')
 const presetScript = resolve(dirname(presetConfig), '../bin/run-script.js')
-const [increment, identifier, artifactDirectory] = process.argv.slice(2)
+const [increment = 'patch', identifier = '', requestedDirectory] = process.argv.slice(2)
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 const readManifest = () => JSON.parse(readFileSync('package.json', 'utf8'))
 const versionHeading = (version) =>
@@ -52,6 +53,9 @@ function prepare() {
   if (tagged.status !== 0) {
     throw new Error(`The current version ${previous} needs its tag in the branch history.`)
   }
+  const targetTag = spawnSync('git', ['show-ref', '--verify', '--quiet', `refs/tags/v${version}`])
+  if (targetTag.status === 0) throw new Error(`The target tag v${version} already exists.`)
+  if (targetTag.status !== 1) throw new Error('Unable to verify that the target tag is available.')
 
   const lines = readFileSync('CHANGELOG.md', 'utf8').split('\n')
   const headings = versionHeadings(lines)
@@ -88,8 +92,10 @@ function prepare() {
     throw new Error('The release must update both the version and its changelog notes.')
   }
   const patch = execFileSync('git', ['diff', '--binary', base, '--', 'package.json', 'CHANGELOG.md'])
+  const artifactDirectory = requestedDirectory ?? mkdtempSync(join(tmpdir(), 'monocart-release-'))
   writeFileSync(join(artifactDirectory, 'release-base.txt'), `${base}\n`)
   writeFileSync(join(artifactDirectory, 'release.patch'), patch)
+  console.log(`Prepared ${version}. Release patch files are in ${artifactDirectory}.`)
 }
 
 try {
