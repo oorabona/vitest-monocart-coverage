@@ -1,5 +1,7 @@
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ResolvedCoverageOptions, Vitest } from 'vitest/node'
+import type { ResolvedCoverageOptions, TestProject, Vitest } from 'vitest/node'
 import { MonocartCoverageProvider, MonocartCoverageProviderModule } from '../src/provider.js'
 
 // Mock the reporter and config modules
@@ -26,6 +28,7 @@ describe('MonocartCoverageProvider', () => {
 
   beforeEach(() => {
     provider = new MonocartCoverageProvider()
+    vi.spyOn(provider, 'cleanAfterRun').mockResolvedValue(undefined)
     const coverageConfig = {
       provider: 'custom',
       customProviderModule: '@oorabona/vitest-monocart-coverage',
@@ -95,19 +98,6 @@ describe('MonocartCoverageProvider', () => {
     expect(provider.options).toBeDefined()
   })
 
-  it('should handle clean method correctly', async () => {
-    provider.initialize(mockCtx as Vitest)
-
-    // Test clean with default value
-    await expect(provider.clean()).resolves.toBeUndefined()
-
-    // Test clean with explicit true
-    await expect(provider.clean(true)).resolves.toBeUndefined()
-
-    // Test clean with false
-    await expect(provider.clean(false)).resolves.toBeUndefined()
-  })
-
   it('should handle reportCoverage with various scenarios', async () => {
     provider.initialize(mockCtx as Vitest)
 
@@ -119,12 +109,57 @@ describe('MonocartCoverageProvider', () => {
     expect(provider.reportCoverage).toBeDefined()
   })
 
-  it('should handle generateCoverage method', async () => {
-    // @ts-expect-error - generateCoverage method signature may vary
-    const result = await provider.generateCoverage()
-    expect(result).toBeDefined()
-    expect(typeof result).toBe('object')
-    // Should return a CoverageMap object
+  it('passes matching worker coverage and the project transform to the reporter', async () => {
+    const root = resolve('coverage-fixture')
+    const filename = resolve(root, 'src/branch.ts')
+    const url = pathToFileURL(filename).href
+    const untransformed = pathToFileURL(resolve(root, 'src/untransformed.ts')).href
+    const excluded = pathToFileURL(resolve(root, 'tests/excluded.ts')).href
+    const project = { config: { root } } as TestProject
+    const map = {
+      version: 3 as const,
+      sources: ['branch.ts'],
+      sourcesContent: ['export const branch: number = 1'],
+      names: [],
+      mappings: 'AAAA',
+    }
+    const entries = [
+      { url, startOffset: 0, functions: [] },
+      { url: untransformed, functions: [] },
+      { url: excluded, functions: [] },
+      { url: 'node:internal/errors', functions: [] },
+    ]
+    await provider.initialize(mockCtx as Vitest)
+    provider.options.include = ['**/src/**']
+    const reporter = { addCoverageData: vi.fn() }
+    ;(provider as any).reporter = reporter
+    const transformFile = vi
+      .spyOn(provider, 'transformFile')
+      .mockResolvedValueOnce({ code: 'export const branch = 1', map })
+      .mockResolvedValueOnce(null)
+    vi.spyOn(provider, 'readCoverageFiles').mockImplementation(
+      async ({ onFileRead, onFinished }) => {
+        onFileRead({ result: entries } as Parameters<typeof onFileRead>[0])
+        await onFinished(project, 'ssr')
+      },
+    )
+
+    await provider.generateCoverage({ allTestsRun: true })
+
+    expect(transformFile.mock.calls).toEqual([
+      [filename, project, 'ssr'],
+      [resolve(root, 'src/untransformed.ts'), project, 'ssr'],
+    ])
+    expect(reporter.addCoverageData).toHaveBeenCalledExactlyOnceWith([
+      {
+        url,
+        startOffset: 0,
+        scriptOffset: 0,
+        functions: [],
+        source: 'export const branch = 1',
+        sourceMap: { ...map, sourceRoot: pathToFileURL(`${resolve(root, 'src')}/`).href },
+      },
+    ])
   })
 
   it('should handle reportCoverage error scenarios', async () => {
@@ -162,353 +197,6 @@ describe('MonocartCoverageProvider', () => {
 
     expect(provider.options).toBeDefined()
     expect(provider.options.provider).toBe('v8') // Internal provider uses 'v8'
-  })
-
-  describe('onAfterSuiteRun', () => {
-    beforeEach(async () => {
-      await provider.initialize(mockCtx as Vitest)
-    })
-
-    it('should handle missing coverage.result', async () => {
-      const meta = {
-        coverage: null,
-        environment: 'ssr',
-        projectName: 'test',
-        testFiles: [],
-      }
-
-      await expect(provider.onAfterSuiteRun(meta)).resolves.toBeUndefined()
-    })
-
-    it('should handle missing coverage object', async () => {
-      const meta = {
-        coverage: { result: null },
-        environment: 'ssr',
-        projectName: 'test',
-        testFiles: [],
-      }
-
-      await expect(provider.onAfterSuiteRun(meta)).resolves.toBeUndefined()
-    })
-
-    it('should process valid coverage data with transform results', async () => {
-      const mockFetchCache = new Map()
-      mockFetchCache.set('/test/file.js', {
-        result: {
-          code: 'console.log("test")',
-          map: { sources: [], mappings: '' },
-        },
-      })
-
-      const meta = {
-        coverage: {
-          result: [
-            {
-              url: 'file:///test/file.js',
-              source: null,
-              startOffset: 185,
-            },
-          ],
-        },
-        environment: 'ssr',
-        projectName: 'test',
-        testFiles: [],
-      }
-
-      // Mock the vitenode context
-      ;(provider as any).ctx = {
-        projects: [
-          {
-            name: 'test',
-            vitenode: {
-              fetchCaches: {
-                ssr: mockFetchCache,
-              },
-            },
-          },
-        ],
-      }
-
-      const mockReporter = {
-        addCoverageData: vi.fn(),
-        generateReport: vi.fn(),
-      }
-      ;(provider as any).reporter = mockReporter
-
-      await provider.onAfterSuiteRun(meta)
-
-      expect(mockReporter.addCoverageData).toHaveBeenCalledWith([
-        {
-          url: 'file:///test/file.js',
-          source: 'console.log("test")',
-          startOffset: 185,
-          scriptOffset: 185,
-          sourceMap: { sources: ['../../../../../test/file.js'], mappings: '' },
-        },
-      ])
-    })
-
-    it('should handle different transformMode values', async () => {
-      const mockFetchCache = new Map()
-      mockFetchCache.set('/test/file.js', {
-        result: {
-          code: 'test code',
-          map: null,
-        },
-      })
-
-      const meta = {
-        coverage: {
-          result: [
-            {
-              url: 'file:///test/file.js',
-              source: null,
-            },
-          ],
-        },
-        environment: 'ssr',
-        projectName: 'test',
-        testFiles: [],
-      }
-
-      ;(provider as any).ctx = {
-        projects: [
-          {
-            name: 'test',
-            vitenode: {
-              fetchCaches: {
-                ssr: mockFetchCache,
-              },
-            },
-          },
-        ],
-      }
-
-      const mockReporter = {
-        addCoverageData: vi.fn(),
-        generateReport: vi.fn(),
-      }
-      ;(provider as any).reporter = mockReporter
-
-      await provider.onAfterSuiteRun(meta)
-
-      expect(mockReporter.addCoverageData).toHaveBeenCalledWith([
-        {
-          url: 'file:///test/file.js',
-          source: 'test code',
-          scriptOffset: 185,
-        },
-      ])
-    })
-
-    it('should handle invalid URLs gracefully', async () => {
-      const meta = {
-        coverage: {
-          result: [
-            {
-              url: 'invalid-url',
-              source: null,
-            },
-          ],
-        },
-        environment: 'ssr',
-        projectName: 'test',
-        testFiles: [],
-      }
-
-      ;(provider as any).ctx = {
-        projects: [{ name: 'test', vitenode: { fetchCaches: { ssr: new Map() } } }],
-      }
-
-      const mockReporter = {
-        addCoverageData: vi.fn(),
-        generateReport: vi.fn(),
-      }
-      ;(provider as any).reporter = mockReporter
-
-      await provider.onAfterSuiteRun(meta)
-
-      // Should call addCoverageData with original entry (no source added)
-      expect(mockReporter.addCoverageData).toHaveBeenCalledWith([
-        {
-          url: 'invalid-url',
-          source: null,
-        },
-      ])
-    })
-
-    it('should handle entries that already have source', async () => {
-      const meta = {
-        coverage: {
-          result: [
-            {
-              url: 'file:///test/file.js',
-              source: 'existing source',
-            },
-          ],
-        },
-        environment: 'ssr',
-        projectName: 'test',
-        testFiles: [],
-      }
-
-      ;(provider as any).ctx = {
-        projects: [{ name: 'test', vitenode: { fetchCaches: { ssr: new Map() } } }],
-      }
-
-      const mockReporter = {
-        addCoverageData: vi.fn(),
-        generateReport: vi.fn(),
-      }
-      ;(provider as any).reporter = mockReporter
-
-      await provider.onAfterSuiteRun(meta)
-
-      expect(mockReporter.addCoverageData).toHaveBeenCalledWith([
-        {
-          url: 'file:///test/file.js',
-          source: 'existing source',
-        },
-      ])
-    })
-
-    it('should handle error during processing', async () => {
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-
-      const meta = {
-        coverage: {
-          result: [
-            {
-              url: 'file:///test/file.js',
-              source: null,
-            },
-          ],
-        },
-        environment: 'ssr',
-        projectName: 'test',
-        testFiles: [],
-      }
-
-      const mockReporter = {
-        addCoverageData: vi.fn().mockRejectedValue(new Error('Reporter error')),
-        generateReport: vi.fn(),
-      }
-      ;(provider as any).reporter = mockReporter
-      ;(provider as any).ctx = {
-        projects: [{ name: 'test', vitenode: { fetchCaches: { ssr: new Map() } } }],
-      }
-
-      await provider.onAfterSuiteRun(meta)
-
-      expect(consoleSpy).toHaveBeenCalledWith(
-        '[provider] Failed to process coverage in onAfterSuiteRun: Error: Reporter error',
-      )
-
-      consoleSpy.mockRestore()
-    })
-
-    it('should handle vitenode fallback when no projects', async () => {
-      const mockFetchCache = new Map()
-      mockFetchCache.set('/test/file.js', {
-        result: {
-          code: 'fallback code',
-          map: null,
-        },
-      })
-
-      const meta = {
-        coverage: {
-          result: [
-            {
-              url: 'file:///test/file.js',
-              source: null,
-            },
-          ],
-        },
-        environment: 'ssr',
-        projectName: 'test',
-        testFiles: [],
-      }
-
-      ;(provider as any).ctx = {
-        vitenode: {
-          fetchCache: mockFetchCache,
-        },
-      }
-
-      const mockReporter = {
-        addCoverageData: vi.fn(),
-        generateReport: vi.fn(),
-      }
-      ;(provider as any).reporter = mockReporter
-
-      await provider.onAfterSuiteRun(meta)
-
-      expect(mockReporter.addCoverageData).toHaveBeenCalledWith([
-        {
-          url: 'file:///test/file.js',
-          source: 'fallback code',
-          scriptOffset: 185,
-        },
-      ])
-    })
-  })
-
-  describe('utility methods', () => {
-    it('should test formatPath method', () => {
-      const provider = new MonocartCoverageProvider()
-
-      expect((provider as any).formatPath('C:\\test\\file.js')).toBe('C:/test/file.js')
-      expect((provider as any).formatPath('/unix/path/file.js')).toBe('/unix/path/file.js')
-      expect((provider as any).formatPath('')).toBe('')
-      expect((provider as any).formatPath(null)).toBe(null)
-    })
-
-    it('should test relativePath method', () => {
-      const provider = new MonocartCoverageProvider()
-
-      // Test relative path from current working directory
-      const result1 = (provider as any).relativePath('/root/project/src/file.js', '/root/project')
-      expect(result1).toBe('src/file.js')
-
-      // Test with different root
-      const result2 = (provider as any).relativePath('/root/project/src/file.js', '/root')
-      expect(result2).toBe('project/src/file.js')
-
-      // Test with Windows paths - the actual behavior converts backslashes to forward slashes
-      const result3 = (provider as any).relativePath('C:\\root\\project\\src\\file.js', 'C:\\root')
-      expect(result3).toContain('file.js') // Just check it contains the file
-    })
-
-    it('should test normalizeTransformResults method', () => {
-      const provider = new MonocartCoverageProvider()
-
-      const mockFetchCache = new Map()
-      mockFetchCache.set('/file1.js', { result: { code: 'code1', map: {} } })
-      mockFetchCache.set('/file2.js', { result: { code: 'code2', map: {} } })
-
-      const result = (provider as any).normalizeTransformResults(mockFetchCache)
-
-      expect(result.size).toBe(2)
-      expect(result.get('/file1.js')).toEqual({ code: 'code1', map: {} })
-      expect(result.get('/file2.js')).toEqual({ code: 'code2', map: {} })
-    })
-
-    it('should handle null fetchCache in normalizeTransformResults', () => {
-      const provider = new MonocartCoverageProvider()
-
-      const result = (provider as any).normalizeTransformResults(null)
-
-      expect(result.size).toBe(0)
-    })
-
-    it('should handle undefined fetchCache in normalizeTransformResults', () => {
-      const provider = new MonocartCoverageProvider()
-
-      const result = (provider as any).normalizeTransformResults(undefined)
-
-      expect(result.size).toBe(0)
-    })
   })
 
   describe('reportCoverage', () => {

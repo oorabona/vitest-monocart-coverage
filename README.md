@@ -15,7 +15,6 @@ Architecturally speaking, it is not a full stack coverage provider but instead i
 
 - 🚀 **Direct V8 Integration**: Intercepts raw V8 coverage data before Istanbul conversion
 - 📊 **Enhanced Reports**: Beautiful HTML reports with detailed coverage visualization
-- ⚡ **In-Memory Processing**: No intermediate files, all data processed in memory
 - 🎯 **Zero Data Loss**: Preserves all V8-specific coverage information
 - 🔧 **Simple Configuration**: Single Vitest config, no extra setup required
 - 📈 **Console Output**: Detailed coverage metrics in terminal
@@ -23,7 +22,6 @@ Architecturally speaking, it is not a full stack coverage provider but instead i
 - 🔄 **Multiple Config Formats**: Supports `.ts`, `.js`, `.mjs`, `.cjs`, and `.json` config files
 - 🎨 **Auto-Discovery**: Automatically inherits Vitest's include/exclude patterns
 - 🌐 **Browser Mode Support**: Works with @vitest/browser for frontend code coverage
-- 🎨 **CSS Coverage**: Collect CSS coverage in browser environments
 
 ## Self-Coverage (Dogfooding)
 
@@ -113,6 +111,10 @@ This approach serves 95% of use cases excellently while keeping the codebase mai
 npm install @oorabona/vitest-monocart-coverage
 ```
 
+Use Vitest 4.1 or 5 and install the matching version of `@vitest/coverage-v8`.
+For Chromium coverage, also install matching versions of `@vitest/browser` and
+`@vitest/browser-playwright`.
+
 ## Quick Start
 
 Add the provider to your `vitest.config.ts`:
@@ -161,17 +163,17 @@ export default defineConfig({
 
 ### Browser Mode
 
-Use the browser import for frontend tests with @vitest/browser:
+Use the browser import for frontend tests with `@vitest/browser`:
 
 ```ts
 import { defineConfig } from 'vitest/config'
-import { withMonocartProvider } from '@oorabona/vitest-monocart-coverage'
+import { playwright } from '@vitest/browser-playwright'
 
 export default defineConfig({
   test: {
     browser: {
       enabled: true,
-      provider: 'playwright', // or 'webdriverio'
+      provider: playwright(),
       headless: true,
       instances: [{ browser: 'chromium' }],
     },
@@ -182,7 +184,6 @@ export default defineConfig({
         outputDir: './coverage-browser',
         reports: ['html', 'console-details', 'lcov'],
         name: 'Browser Coverage',
-        css: true, // Enable CSS coverage in browser mode
       },
     },
   },
@@ -213,13 +214,14 @@ export default defineConfig({
 ```ts
 // vitest.browser.config.ts - Browser tests
 import { defineConfig } from 'vitest/config'
+import { playwright } from '@vitest/browser-playwright'
 
 export default defineConfig({
   test: {
     include: ['tests/client/**/*.test.ts'],
     browser: {
       enabled: true,
-      provider: 'playwright',
+      provider: playwright(),
       instances: [{ browser: 'chromium' }],
     },
     coverage: {
@@ -228,7 +230,6 @@ export default defineConfig({
       customOptions: {
         outputDir: './coverage-browser',
         name: 'Client Coverage',
-        css: true,
       },
     },
   },
@@ -373,7 +374,7 @@ All configuration options for the Monocart provider:
 | `sourceFilter` | `function` | `undefined` | Function to filter which files to include |
 | `cleanCache` | `boolean` | `true` | Clean cache before generating reports |
 | `logging` | `string` | "info" | Logging level: "debug", "info", "warn", "error" |
-| `css` | `boolean` | `false` | Enable CSS coverage collection (browser mode only) |
+| `css` | `boolean` | `false` | Reserved for browser CSS rule coverage ([issue #42](https://github.com/oorabona/vitest-monocart-coverage/issues/42)) |
 | `onEnd` | `function` | `undefined` | Callback executed after report generation |
 
 ## Report Types
@@ -405,42 +406,12 @@ This ensures seamless integration with your existing Vitest setup while providin
 |---------|-------------|--------------|
 | **Import** | `@oorabona/vitest-monocart-coverage` | `@oorabona/vitest-monocart-coverage/browser` |
 | **Environment** | Node.js V8 engine | Chromium browser via CDP |
-| **CSS Coverage** | ❌ Not available | ✅ Available with `css: true` |
-| **Dependencies** | None | Requires `@vitest/browser` + `playwright`/`webdriverio` |
+| **Dependencies** | `@vitest/coverage-v8` | `@vitest/browser` and `@vitest/browser-playwright` for Chromium |
 | **Performance** | Fastest | Slightly slower (browser startup) |
 | **Use Cases** | Unit tests, API tests, server code | Component tests, UI integration, frontend code |
 
-### CSS Coverage Requirements
-
-CSS coverage is only available in **browser mode** because it requires Chrome DevTools Protocol access:
-
-- ✅ **Browser Mode**: `css: true` enables CSS coverage collection via CDP
-- ❌ **Node.js Mode**: CSS coverage is ignored (no effect)
-- 🎯 **Browser Support**: Only works with Chromium-based browsers (Chrome, Edge, etc.)
-
-To use CSS coverage:
-
-```ts
-// ✅ Correct: Browser mode with CSS coverage
-export default defineConfig({
-  test: {
-    browser: { enabled: true, provider: 'playwright' },
-    coverage: {
-      provider: 'custom',
-      customProviderModule: '@oorabona/vitest-monocart-coverage/browser',
-      customOptions: { css: true }, // ✅ Works in browser mode
-    },
-  },
-})
-
-// ❌ Incorrect: Node.js mode (CSS ignored)
-export default defineConfig({
-  test: {
-    environment: 'node',
-    coverage: withMonocartProvider({ css: true }), // ❌ Ignored in Node.js
-  },
-})
-```
+Browser reports track JavaScript execution. CSS rule coverage is tracked in
+[issue #42](https://github.com/oorabona/vitest-monocart-coverage/issues/42).
 
 ## Documentation
 
@@ -458,9 +429,8 @@ This implementation differs from the original in several key ways:
 - **🔧 Enhanced Configuration**: Runtime validation, multiple config file formats support (`.ts`, `.js`, `.mjs`, `.cjs`, `.json`)
 - **🎯 Auto-Discovery**: Automatic inheritance of Vitest's include/exclude patterns and settings
 - **✅ Robust Error Handling**: Comprehensive validation with clear error messages and graceful fallbacks
-- **🧪 Complete Test Coverage**: 100% branch coverage with extensive edge case testing
 - **📚 Modern Architecture**: Dispatch pattern for config loading, improved TypeScript support
-- **🌐 Browser Mode Support**: Dual Node.js/Browser support with conditional exports and CSS coverage
+- **🌐 Browser Mode Support**: Dual Node.js/Browser support with conditional exports
 - **🛠️ Developer Experience**: Better logging, validation, and integration with Vitest ecosystem
 
 ## References

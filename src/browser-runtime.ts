@@ -34,6 +34,11 @@ export function shouldIncludeUrl(url: string, origin: string): boolean {
 
   const relativeUrl = decodeURIComponent(url.replace(`${origin}/`, ''))
 
+  // Vitest's iframe bootstrap is runner code served at the project root.
+  if (relativeUrl.startsWith('?sessionId=') && relativeUrl.includes('&iframeId=')) {
+    return false
+  }
+
   if (relativeUrl.startsWith('__vitest_')) {
     return false
   }

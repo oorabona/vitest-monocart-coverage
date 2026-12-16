@@ -1,3 +1,4 @@
+import { playwright } from '@vitest/browser-playwright'
 import { defineConfig } from 'vitest/config'
 import { withMonocartBrowserProvider } from './dist/index.js'
 
@@ -17,7 +18,7 @@ export default withMonocartBrowserProvider(
             browser: 'chromium',
           },
         ],
-        provider: 'playwright',
+        provider: playwright(),
       },
       coverage: {
         enabled: true,
@@ -41,7 +42,6 @@ export default withMonocartBrowserProvider(
   }),
   {
     name: 'Vitest Monocart Browser Coverage',
-    css: true, // Enable CSS coverage
     outputDir: './self-browser-coverage',
     reports: ['html', 'console-details', 'lcov'],
     logging: 'debug',

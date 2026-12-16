@@ -12,41 +12,6 @@ import { findMatcher, mergeConfigs, toRelativePath } from './utils.js'
 const logger = loggerFactory.getModuleLogger(import.meta.url)
 
 /**
- * Detects if we're running in a browser environment
- */
-function isBrowserEnvironment(): boolean {
-  return typeof globalThis !== 'undefined' && 'window' in globalThis
-}
-
-/**
- * Validates CSS option usage based on environment context
- */
-function validateCssOption(
-  _config: RequiredMonocartCoverageOptions,
-  customOptions: Partial<MonocartCoverageOptions>,
-): void {
-  // Only warn if CSS was explicitly enabled by the user (not just default false)
-  if (!customOptions.css) {
-    logger.debug('CSS option not explicitly set by user, skipping validation')
-    return // No CSS option explicitly set by user, nothing to validate
-  }
-
-  const isBrowser = isBrowserEnvironment()
-  logger.debug(`CSS validation: isBrowser=${isBrowser}, customOptions.css=${customOptions.css}`)
-
-  if (isBrowser) {
-    logger.debug('CSS coverage enabled in browser context')
-  } else {
-    logger.debug(
-      'CSS coverage configuration detected in Node.js context. ' +
-        'CSS will be handled by browser module during runtime.',
-    )
-    // Don't disable CSS here - let the browser module handle it
-    // The provider runs in Node.js but the actual coverage runs in browser
-  }
-}
-
-/**
  * Zod schema for validating external configuration
  * Focuses on external config files where we have no compile-time type safety
  */
@@ -332,9 +297,6 @@ export async function resolveMonocartConfig(
 
   // Merge all configurations with proper precedence
   config = mergeConfigs(config, vitestOverrides, customOptions)
-
-  // Validate CSS option based on environment
-  validateCssOption(config, customOptions || {})
 
   // Update logger factory with the resolved logging level
   loggerFactory.setLevel(config.logging)

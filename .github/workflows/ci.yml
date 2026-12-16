@@ -37,6 +37,8 @@ jobs:
       # - run: pnpm run typecheck:tests
       - run: pnpm run test:coverage
       - run: pnpm run test:coverage:self:prod
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm run test:integration --grep 'reports original TypeScript lines and branches'
       - name: Upload V8 coverage to codecov
         uses: codecov/codecov-action@v5
         with:
