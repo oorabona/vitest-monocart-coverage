@@ -76,7 +76,7 @@ test('prepares the requested version and a reversible patch without creating com
   await t.test('preserves the manually prepared notes in the next release', () => {
     git('restore', '--source', base, '--', ...releaseFiles)
     const changelogPath = join(repo, 'CHANGELOG.md')
-    const notes = '    Preserve the leading indentation\n\n### Fixed\n\n- Leave $$$$ and $& as written.\n\n---\n\n```markdown\n## [4.0.1]\nA heading in a code sample\n```\n\n[4.0.1]: https://example.invalid/old\n\nKeep the rest of the notes.'
+    const notes = '    Preserve the leading indentation\n\n### Fixed\n\n- Leave $$$$ and $& as written.\n\n<!--\n  ## [4.0.1]\nA heading in an HTML comment\n-->\n\n---\n\n```markdown\n<!-- literal comment opener -->\n## [4.0.1]\nA heading in a code sample\n```\n\n[4.0.1]: https://example.invalid/old\n\nKeep the rest of the notes.'
     const original = readFileSync(changelogPath, 'utf8')
     writeFileSync(changelogPath, original.replace('## [Unreleased]', () => `\`\`\`inline\`\`\`\n\n## [Unreleased] ##\n\n${notes}`) +
       '\n## [Old example]\n\n```markdown\n## [4.0.1]\n```\n')

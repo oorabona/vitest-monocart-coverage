@@ -43,6 +43,8 @@ jobs:
       prerelease: ${{ steps.target.outputs.prerelease }}
       provenance: ${{ steps.target.outputs.provenance }}
       dist-tag: ${{ steps.target.outputs.distTag }}
+      github-latest: ${{ steps.target.outputs.githubLatest }}
+      has-notes: ${{ steps.target.outputs.hasNotes }}
       digest: ${{ steps.package.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
@@ -85,7 +87,7 @@ jobs:
           test -s "$archive"
           test -s "$RUNNER_TEMP/release-notes.md"
           tar -xOf "$archive" package/package.json | jq -e --arg version "$RELEASE_VERSION" \
-            '.name == "@oorabona/vitest-monocart-coverage" and .version == $version and .private != true'
+            '.name == "@oorabona/vitest-monocart-coverage" and .version == $version and .private != true and .tag == null and .publishConfig.tag == null'
           tar -tf "$archive" | grep -Fx 'package/dist/index.js' > /dev/null
           digest=$(sha256sum "$archive" | cut -d ' ' -f1)
           printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
@@ -157,7 +159,7 @@ jobs:
           archive="$RUNNER_TEMP/package/release-package/release.tgz"
           printf '%s  %s\n' "$RELEASE_DIGEST" "$archive" | sha256sum --check
           tar -xOf "$archive" package/package.json | jq -e --arg version "$RELEASE_VERSION" \
-            '.name == "@oorabona/vitest-monocart-coverage" and .version == $version and .private != true'
+            '.name == "@oorabona/vitest-monocart-coverage" and .version == $version and .private != true and .tag == null and .publishConfig.tag == null'
           tar -tf "$archive" | grep -Fx 'package/dist/index.js' > /dev/null
       - name: Verify the tag still refers to the admitted commit
         id: verify-tag
@@ -177,11 +179,11 @@ jobs:
           [[ "$type" == commit && "$object" == "$RELEASE_SHA" ]]
       - name: Publish the verified package to npm
         env:
-          NPM_DIST_TAG: ${{ needs.pack.outputs.dist-tag }}
+          npm_config_tag: ${{ needs.pack.outputs.dist-tag }}
           RELEASE_PROVENANCE: ${{ needs.pack.outputs.provenance }}
         run: |
           npm publish "$RUNNER_TEMP/package/release-package/release.tgz" --ignore-scripts --access public \
-            --registry=https://registry.npmjs.org/ --tag="$NPM_DIST_TAG" --provenance="$RELEASE_PROVENANCE"
+            --registry=https://registry.npmjs.org/ --provenance="$RELEASE_PROVENANCE"
 
   github-release:
     if: github.ref == 'refs/heads/main' && !inputs.dry_run
@@ -201,7 +203,8 @@ jobs:
           RELEASE_TAG: ${{ needs.pack.outputs.tag }}
           RELEASE_SHA: ${{ needs.pack.outputs.sha }}
           PRERELEASE: ${{ needs.pack.outputs.prerelease }}
-          OPERATION: ${{ inputs.operation }}
+          GITHUB_LATEST: ${{ needs.pack.outputs.github-latest }}
+          HAS_NOTES: ${{ needs.pack.outputs.has-notes }}
         run: |
           if [[ "$GITHUB_RUN_ATTEMPT" != 1 ]]; then
             echo 'Dispatch Repair GitHub Release to recover published metadata.' >&2
@@ -211,10 +214,12 @@ jobs:
           [[ "$resolved" == "$RELEASE_SHA" ]]
           if draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft); then
             args=(--draft=false --prerelease="$PRERELEASE")
-            if [[ "$draft" == true && "$OPERATION" == retry ]]; then args+=(--latest=false); fi
+            if [[ "$draft" == true || "$GITHUB_LATEST" == true ]]; then args+=(--latest="$GITHUB_LATEST"); fi
+            if [[ "$draft" == true && "$HAS_NOTES" == true ]]; then
+              args+=(--notes-file "$RUNNER_TEMP/package/release-notes.md")
+            fi
             gh release edit "$RELEASE_TAG" "${args[@]}"
           else
-            args=(--title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/package/release-notes.md" --prerelease="$PRERELEASE")
-            if [[ "$OPERATION" == retry ]]; then args+=(--latest=false); fi
-            gh release create "$RELEASE_TAG" --verify-tag "${args[@]}"
+            gh release create "$RELEASE_TAG" --verify-tag --latest="$GITHUB_LATEST" --prerelease="$PRERELEASE" \
+              --title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/package/release-notes.md"
           fi

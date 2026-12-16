@@ -3,6 +3,7 @@ import { appendFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { releaseNotes } from './release-markdown.mjs'
 
 const packageName = '@oorabona/vitest-monocart-coverage'
 const shaPattern = /^[a-f0-9]{40}$/
@@ -17,7 +18,6 @@ export function versionInfo(version) {
   if (prerelease?.split('.').some((part) => /^0\d+$/.test(part))) throw new Error('Invalid numeric prerelease identifier.')
   const identifier = prerelease?.split('.')[0]
   const namedChannel = typeof identifier === 'string' &&
-    /^[0-9A-Za-z]/.test(identifier) &&
     identifier.toLowerCase() !== 'latest' && !semver.validRange(identifier)
   const distTag = !prerelease ? 'latest' : namedChannel ? identifier : 'next'
   return { version, tag: `v${version}`, prerelease: Boolean(prerelease), distTag }
@@ -82,49 +82,22 @@ export async function planRelease({ mode, ref, sha, workflowSha, requestedTag, r
     const current = Object.hasOwn(tags, plan.distTag) ? tags[plan.distTag] : undefined
     if (current && semver.lt(plan.version, current)) {
       if (mode === 'new') throw new Error(`The release version is older than npm ${plan.distTag}.`)
-      plan.distTag = tags.recovered && semver.lt(plan.version, tags.recovered)
-        ? `recovered-v${plan.version}`
-        : 'recovered'
+      plan.distTag = `recovered-v${plan.version}`
+      if (Object.hasOwn(tags, plan.distTag)) throw new Error(`The npm recovery channel ${plan.distTag} already exists.`)
     }
   }
   return { ...plan, sha, existingObject, provenance: sha === workflowSha }
 }
 
-export function releaseNotes(changelog, version) {
-  const lines = changelog.split('\n')
-  const headings = []
-  const definitions = []
-  let fence
-  for (const [index, line] of lines.entries()) {
-    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
-    if (fence) {
-      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) {
-        fence = undefined
-      }
-    } else if (marker && (marker[1][0] === '~' || !marker[2].includes('`'))) {
-      fence = marker[1]
-    } else if (/^ {0,3}##[ \t]+/.test(line)) {
-      headings.push(index)
-    } else if (/^ {0,3}\[[^\]]+\]:\s+\S/.test(line)) {
-      definitions.push(index)
-    }
+export async function shouldPromoteGitHubRelease(plan, mode, readLatest) {
+  if (plan.prerelease || mode === 'exceptional' || (mode !== 'github-only' && plan.distTag !== 'latest')) {
+    return false
   }
-  const start = headings.findIndex((index) => {
-    const heading = lines[index].trimStart().slice(2).trimStart()
-    return heading.startsWith(`[${version}]`) || heading.startsWith(`[v${version}]`)
-  })
-  if (start === -1) return ''
-  const end = headings[start + 1] ?? lines.length
-  const body = lines.slice(headings[start] + 1, end).join('\n').trim()
-  if (!body) return ''
-  const linkedDefinitions = definitions.filter((index) =>
-    (index < headings[start] || index >= end) &&
-    body.toLowerCase().includes(lines[index].trim().split(']:')[0].toLowerCase() + ']'),
-  )
-  return [body, ...linkedDefinitions.map((index) => lines[index])].join('\n\n')
+  const latest = await readLatest()
+  return latest === null || (semver.valid(latest) !== null && semver.gte(plan.version, latest))
 }
 
-async function githubApi(route) {
+async function githubApi(route, { allowNotFound = false } = {}) {
   const response = await fetch(new URL(route, process.env.GITHUB_API_URL), {
     headers: {
       Accept: 'application/vnd.github+json',
@@ -133,6 +106,7 @@ async function githubApi(route) {
     },
     signal: AbortSignal.timeout(30_000),
   })
+  if (allowNotFound && response.status === 404) return null
   if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}`)
   return response.json()
 }
@@ -177,8 +151,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const changelog = execFileSync('git', ['ls-tree', '--name-only', plan.sha, '--', 'CHANGELOG.md'], { encoding: 'utf8' }).trim()
   const notes = changelog ? releaseNotes(git('show', `${plan.sha}:CHANGELOG.md`), plan.version) : ''
   if (!notes && process.env.RELEASE_MODE === 'new') throw new Error('The new version has no changelog notes.')
+  const githubLatest = await shouldPromoteGitHubRelease(plan, process.env.RELEASE_MODE, async () => {
+    const release = await githubApi(`/repos/${process.env.GITHUB_REPOSITORY}/releases/latest`, { allowNotFound: true })
+    return release === null ? null : release.tag_name
+  })
   writeFileSync(join(process.env.RUNNER_TEMP, 'release-notes.md'), `${notes || `Release ${plan.tag}`}\n`)
   const outputs = Object.entries(plan).filter(([, value]) => value !== null)
   outputs.push(['hasNotes', Boolean(notes)])
+  outputs.push(['githubLatest', githubLatest])
   appendFileSync(process.env.GITHUB_OUTPUT, outputs.map(([key, value]) => `${key}=${value}\n`).join(''))
 }

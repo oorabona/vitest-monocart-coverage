@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { planRelease, releaseNotes, versionInfo } from './release-target.mjs'
+import { releaseNotes } from './release-markdown.mjs'
+import { planRelease, shouldPromoteGitHubRelease, versionInfo } from './release-target.mjs'
 
 const repository = 'oorabona/vitest-monocart-coverage'
 const sha = '1'.repeat(40)
@@ -79,7 +80,7 @@ test('existing lightweight and annotated tags never authorize a new tag', async 
 test('npm retry uses a tested tag commit and rejects an already published version', async () => {
   const { options, gitResults } = fixture('retry')
   assert.equal((await planRelease(options)).sha, sha)
-  assert.equal((await planRelease({ ...options, distTags: async () => ({ latest: '4.0.2' }) })).distTag, 'recovered')
+  assert.equal((await planRelease({ ...options, distTags: async () => ({ latest: '4.0.2' }) })).distTag, 'recovered-v4.0.1')
   assert.equal((await planRelease({ ...options, workflowSha: '3'.repeat(40) })).provenance, false)
   await assert.rejects(planRelease({ ...options, sha: '3'.repeat(40) }), /does not point to the requested commit/)
   await assert.rejects(planRelease({ ...options, isPublished: async () => true }), /already on npm/)
@@ -97,11 +98,25 @@ test('preserves both active and recovery channels when retrying older prerelease
   gitResults.set(`show ${sha}:package.json`, JSON.stringify({ ...manifest, version: '4.0.1-rc.0' }))
 
   assert.equal((await planRelease({ ...options, distTags: async () => ({ rc: '4.0.0-rc.1' }) })).distTag, 'rc')
-  assert.equal((await planRelease({ ...options, distTags: async () => ({ rc: '4.0.1-rc.1' }) })).distTag, 'recovered')
   assert.equal((await planRelease({
     ...options,
-    distTags: async () => ({ rc: '4.0.1-rc.1', recovered: '4.0.1' }),
+    distTags: async () => ({ rc: '4.0.1-rc.1', recovered: '4.0.0-recovered.1' }),
   })).distTag, 'recovered-v4.0.1-rc.0')
+  await assert.rejects(planRelease({
+    ...options,
+    distTags: async () => ({ rc: '4.0.1-rc.1', 'recovered-v4.0.1-rc.0': '4.0.1-rc.1' }),
+  }), /recovery channel.*already exists/)
+})
+
+test('only a current stable publication or repair may become GitHub Latest', async () => {
+  const release = versionInfo('4.0.1')
+  assert.equal(await shouldPromoteGitHubRelease(release, 'retry', async () => 'v4.0.0'), true)
+  assert.equal(await shouldPromoteGitHubRelease(release, 'github-only', async () => 'v4.0.0'), true)
+  assert.equal(await shouldPromoteGitHubRelease(release, 'github-only', async () => 'v4.0.2'), false)
+  assert.equal(await shouldPromoteGitHubRelease(release, 'github-only', async () => null), true)
+  const denied = async () => { throw new Error('Unexpected request for GitHub Latest') }
+  assert.equal(await shouldPromoteGitHubRelease({ ...release, distTag: 'recovered-v4.0.1' }, 'retry', denied), false)
+  assert.equal(await shouldPromoteGitHubRelease(versionInfo('4.0.2-rc.1'), 'retry', denied), false)
 })
 
 test('historical GitHub repair cannot ask for npm credentials or a CI fallback', async () => {
@@ -135,7 +150,7 @@ test('prereleases select a non-latest npm tag and release notes are version-spec
   assert.equal(versionInfo('4.0.1-v8engine.0').distTag, 'v8engine')
   assert.equal(versionInfo('4.0.1-123beta.0').distTag, '123beta')
   assert.equal(versionInfo('4.0.1-RC.0').distTag, 'RC')
-  assert.equal(versionInfo('4.0.1---registry.0').distTag, 'next')
+  assert.equal(versionInfo('4.0.1--candidate.0').distTag, '-candidate')
   assert.equal(releaseNotes('## [4.0.1] - date\n\n- Fix\n\n## [4.0.0]\n\nOld', '4.0.1'), '- Fix')
   assert.equal(
     releaseNotes('## [4.0.1]\n\n```markdown\n## Example\n```\n\nStill in the notes.\n\n## [4.0.0]\n', '4.0.1'),
@@ -144,5 +159,19 @@ test('prereleases select a non-latest npm tag and release notes are version-spec
   assert.equal(releaseNotes('## [4.0.1]\n\n- [Fix]\n\n## [4.0.0]\n\n[Fix]: https://example.com/fix', '4.0.1'),
     '- [Fix]\n\n[Fix]: https://example.com/fix')
   assert.equal(releaseNotes('[Fix]: https://example.com/fix\n\n   ## [4.0.1]\n\n[fix]\n\n  ## [4.0.0]\n\nOld notes', '4.0.1'),
-    '[fix]\n\n[Fix]: https://example.com/fix')
+    '[Fix]: https://example.com/fix\n\n[fix]')
+})
+
+test('release notes retain reference destinations, continuation titles and Markdown block boundaries', () => {
+  assert.equal(releaseNotes(
+    'Outside paragraph.\n[guide]: /inert\n\n## [4.0.1]\n\n[Guide]\n\n## [4.0.0]\n\n[guide]: /valid',
+    '4.0.1',
+  ), '[Guide]\n\n[guide]: /valid')
+  assert.equal(releaseNotes(
+    '[release guide]:\n  </first>\n  "The original guide"\n\n## [4.0.1]\n\n[Release  guide]\n\n[release guide]: /duplicate',
+    '4.0.1',
+  ), '[release guide]:\n  </first>\n  "The original guide"\n\n[Release  guide]\n\n[release guide]: /duplicate')
+  const notes = 'First.\n\n<!--\n  ## Example in a comment\n-->\n\n```markdown\n<!--\n```\n\nLast.'
+  assert.equal(releaseNotes(`## [4.0.1]\n\n${notes}\n\n  ## [4.0.0]\n\nOld.`, '4.0.1'), notes)
+  assert.equal(releaseNotes('## [4.0.1]\n\n    An indented example.\n\n## [4.0.0]\n', '4.0.1'), '    An indented example.')
 })

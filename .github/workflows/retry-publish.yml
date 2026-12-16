@@ -31,6 +31,7 @@ jobs:
       - name: Read notes from the existing tag
         id: target
         env:
+          GH_TOKEN: ${{ github.token }}
           RELEASE_MODE: github-only
           RELEASE_TAG: ${{ inputs.tag_name }}
         run: node .github/scripts/release-target.mjs
@@ -41,15 +42,16 @@ jobs:
           RELEASE_TAG: ${{ steps.target.outputs.tag }}
           PRERELEASE: ${{ steps.target.outputs.prerelease }}
           HAS_NOTES: ${{ steps.target.outputs.hasNotes }}
+          GITHUB_LATEST: ${{ steps.target.outputs.githubLatest }}
         run: |
           if draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft); then
             args=(--draft=false --prerelease="$PRERELEASE")
-            if [[ "$draft" == true ]]; then args+=(--latest=false); fi
+            if [[ "$draft" == true || "$GITHUB_LATEST" == true ]]; then args+=(--latest="$GITHUB_LATEST"); fi
             if [[ "$HAS_NOTES" == true ]]; then
               args+=(--notes-file "$RUNNER_TEMP/release-notes.md")
             fi
             gh release edit "$RELEASE_TAG" "${args[@]}"
           else
-            gh release create "$RELEASE_TAG" --verify-tag --latest=false --prerelease="$PRERELEASE" \
+            gh release create "$RELEASE_TAG" --verify-tag --latest="$GITHUB_LATEST" --prerelease="$PRERELEASE" \
               --title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes.md"
           fi

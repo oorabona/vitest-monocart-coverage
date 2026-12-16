@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { versionHeadings } from './release-markdown.mjs'
 
 const require = createRequire(import.meta.url)
 const semver = createRequire(require.resolve('release-it'))('semver')
@@ -13,25 +14,6 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 const readManifest = () => JSON.parse(readFileSync('package.json', 'utf8'))
 const versionHeading = (version) =>
   new RegExp(`^\\[?v?${version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\]?(?=[\\s(]|$)`)
-
-function versionHeadings(lines) {
-  const headings = []
-  let fence
-  for (const [index, line] of lines.entries()) {
-    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
-    if (fence) {
-      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) {
-        fence = undefined
-      }
-    } else if (marker && (marker[1][0] === '~' || !marker[2].includes('`'))) {
-      fence = marker[1]
-    } else {
-      const heading = /^ {0,3}##[ \t]+(.*)$/.exec(line)
-      if (heading) headings.push({ index, text: heading[1].replace(/[ \t]+#+[ \t]*$/, '').trim() })
-    }
-  }
-  return headings
-}
 
 function prepare() {
   if (!['patch', 'minor', 'major', 'prerelease'].includes(increment)) {
