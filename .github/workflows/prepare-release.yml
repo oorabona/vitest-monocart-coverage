@@ -17,15 +17,15 @@ permissions:
 
 jobs:
   prepare:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/verify/dependency-action-release'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: pnpm
@@ -35,10 +35,80 @@ jobs:
           RELEASE_TYPE: ${{ inputs.release_type }}
           PRERELEASE_ID: ${{ inputs.preid }}
         run: node .github/scripts/prepare-release.mjs "$RELEASE_TYPE" "$PRERELEASE_ID" "$RUNNER_TEMP"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-patch
           path: |
             ${{ runner.temp }}/release.patch
             ${{ runner.temp }}/release-base.txt
           if-no-files-found: error
+  pack:
+    if: github.ref == 'refs/heads/verify/dependency-action-release'
+    runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.package.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Export the checked out commit
+        run: |
+          mkdir release-source
+          git archive --format=tar HEAD | tar -xf - -C release-source
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: release-source/package.json
+      - name: Build and pack the verified source
+        id: package
+        working-directory: release-source
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          mkdir "$RUNNER_TEMP/release-package"
+          npm pack --ignore-scripts --json --pack-destination "$RUNNER_TEMP/release-package" > "$RUNNER_TEMP/package.json"
+          filename=$(jq -er '.[0].filename | select(test("^[A-Za-z0-9._-]+\\.tgz$"))' "$RUNNER_TEMP/package.json")
+          archive="$RUNNER_TEMP/release-package/release.tgz"
+          mv -- "$RUNNER_TEMP/release-package/$filename" "$archive"
+          head -30 CHANGELOG.md > "$RUNNER_TEMP/release-notes.md"
+          digest=$(sha256sum "$archive" | cut -d ' ' -f1)
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-release-control
+          path: |
+            ${{ runner.temp }}/release-package/release.tgz
+            ${{ runner.temp }}/release-notes.md
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: verified-release
+          path: |
+            ${{ runner.temp }}/release-package/release.tgz
+            ${{ runner.temp }}/release-notes.md
+          if-no-files-found: error
+  verify-artifact:
+    if: github.ref == 'refs/heads/verify/dependency-action-release'
+    needs: pack
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        artifact: [verified-release-control, verified-release]
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ runner.temp }}/package
+      - name: Verify the downloaded package artifact
+        env:
+          RELEASE_DIGEST: ${{ needs.pack.outputs.digest }}
+        run: |
+          archive="$RUNNER_TEMP/package/release-package/release.tgz"
+          printf '%s  %s\n' "$RELEASE_DIGEST" "$archive" | sha256sum --check
+          tar -xOf "$archive" package/package.json | jq -e \
+            '.name == "@oorabona/vitest-monocart-coverage" and .version == "4.0.0" and .private != true and .tag == null and .publishConfig.tag == null'
+          tar -tf "$archive" | grep -Fx 'package/dist/index.js' > /dev/null
+          test -s "$RUNNER_TEMP/package/release-notes.md"
