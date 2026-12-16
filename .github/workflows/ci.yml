@@ -18,10 +18,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  dependency-age:
+    runs-on: ubuntu-latest
+    name: Dependency Age
+    env:
+      CHECK_DEPENDENCY_AGE: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.id == 49699333 && startsWith(github.head_ref, 'dependabot/npm_and_yarn/monocart-compatible-') }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.CHECK_DEPENDENCY_AGE == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: env.CHECK_DEPENDENCY_AGE == 'true'
+        with:
+          node-version: '24'
+      - name: Verify the frozen lockfile without installing dependencies
+        if: env.CHECK_DEPENDENCY_AGE == 'true'
+        run: |
+          overrides=$(jq -c '.pnpm.overrides // {}' package.json)
+          corepack pnpm@12.26.0 --pm-on-fail=ignore --config.overrides="$overrides" install \
+            --frozen-lockfile --lockfile-only --ignore-scripts --config.minimum-release-age=20160
+      - name: Skip the automated dependency policy for other changes
+        if: env.CHECK_DEPENDENCY_AGE != 'true'
+        run: echo 'The automated dependency age check applies to the compatible npm update group.'
+
   validate:
     # Playwright 1.55 can install Chromium system dependencies on Ubuntu 24.04.
     runs-on: ubuntu-24.04
     name: Validate (Lint, Test)
+    needs: dependency-age
     permissions:
       contents: read
       id-token: write   # required for codecov OIDC tokenless
@@ -34,6 +59,7 @@ jobs:
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
+      - run: node --test .github/scripts/dependabot-merge.test.mjs
       - run: pnpm run typecheck
       # - run: pnpm run typecheck:tests
       - run: pnpm run test:coverage
@@ -58,6 +84,7 @@ jobs:
   validate-vitest-5:
     runs-on: ubuntu-24.04
     name: Validate packed coverage on Vitest 5
+    needs: dependency-age
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
