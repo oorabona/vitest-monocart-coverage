@@ -12,7 +12,7 @@ function report(score) {
     version: '2.1.0',
     runs: [{
       tool: { driver: { name: 'CodeQL', rules: [{ id: 'check', properties: { tags: ['security'], 'security-severity': score } }] } },
-      results: [{ ruleId: 'check', level: 'warning' }],
+      results: [{ ruleId: 'check', level: 'warning', message: { text: 'Example finding.' } }],
     }],
   }
 }
@@ -38,6 +38,24 @@ test('blocks invalid severity and high or critical findings', () => {
   for (const severity of [undefined, 'unknown', '4.0 unverified', null, '0', '7.0', '9.5', '20.0']) {
     assert.throws(() => verifySarif(report(severity)), /high-severity finding/)
   }
+})
+
+test('rejects malformed result metadata', () => {
+  for (const result of [
+    { ruleId: 'check', level: 'invalid', message: { text: 'Example finding.' } },
+    { ruleId: 'check' },
+    { ruleId: 'check', message: 'Example finding.' },
+    { ruleId: 'check', rule: { id: 'mismatched' }, message: { text: 'Example finding.' } },
+    { ruleId: 'check', rule: { toolComponent: { index: '0' } }, message: { text: 'Example finding.' } },
+    { ruleId: 'check', rule: { toolComponent: { index: null } }, message: { text: 'Example finding.' } },
+  ]) {
+    const analysis = report('4.0')
+    analysis.runs[0].results = [result]
+    assert.throws(() => verifySarif(analysis), /invalid result metadata/)
+  }
+  const analysis = report('4.0')
+  analysis.runs[0].results[0].message = { markdown: 'Example **finding**.' }
+  assert.doesNotThrow(() => verifySarif(analysis))
 })
 
 test('reads rule metadata from CodeQL query-pack extensions', () => {
