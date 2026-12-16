@@ -59,11 +59,12 @@ jobs:
           RELEASE_SHA: ${{ inputs.commit_sha }}
           RELEASE_TAG: ${{ inputs.tag_name }}
         run: node .github/scripts/release-target.mjs
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ steps.target.outputs.sha }}
-          path: release-source
-          persist-credentials: false
+      - name: Export the admitted commit from the trusted branch history
+        env:
+          RELEASE_SHA: ${{ steps.target.outputs.sha }}
+        run: |
+          mkdir release-source
+          git archive --format=tar "$RELEASE_SHA" | tar -xf - -C release-source
       - uses: pnpm/action-setup@v4
         with:
           package_json_file: release-source/package.json
@@ -99,7 +100,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.pack.outputs.sha }}
+          fetch-depth: 0
       - name: Create the recoverable release tag
         env:
           RELEASE_TAG: ${{ needs.pack.outputs.tag }}
