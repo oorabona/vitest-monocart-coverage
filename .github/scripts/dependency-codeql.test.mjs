@@ -48,13 +48,16 @@ test('rejects malformed result metadata', () => {
     { ruleId: 'check', rule: { id: 'mismatched' }, message: { text: 'Example finding.' } },
     { ruleId: 'check', rule: { toolComponent: { index: '0' } }, message: { text: 'Example finding.' } },
     { ruleId: 'check', rule: { toolComponent: { index: null } }, message: { text: 'Example finding.' } },
+    { ruleId: 'check', rule: { toolComponent: { index: -1 } }, message: { text: 'Example finding.' } },
+    { ruleId: 'check', message: { markdown: 'Example **finding**.' } },
+    { ruleId: 'check', message: { text: 'Example finding.', markdown: 42 } },
   ]) {
     const analysis = report('4.0')
     analysis.runs[0].results = [result]
     assert.throws(() => verifySarif(analysis), /invalid result metadata/)
   }
   const analysis = report('4.0')
-  analysis.runs[0].results[0].message = { markdown: 'Example **finding**.' }
+  analysis.runs[0].results[0].message = { text: 'Example finding.', markdown: 'Example **finding**.' }
   assert.doesNotThrow(() => verifySarif(analysis))
 })
 

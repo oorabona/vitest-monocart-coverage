@@ -23,19 +23,18 @@ export function verifySarif(document) {
     for (const result of run.results) {
       const { ruleId, rule: reference, message, level } = result ?? {}
       const id = ruleId ?? reference?.id
-      const { index: componentIndex = -1 } = reference?.toolComponent ?? {}
+      const componentIndex = reference?.toolComponent?.index
       if (
         typeof id !== 'string' || !id ||
         (ruleId !== undefined && reference?.id !== undefined && ruleId !== reference.id) ||
-        !Number.isInteger(componentIndex) || componentIndex < -1 ||
+        (componentIndex !== undefined && (!Number.isInteger(componentIndex) || componentIndex < 0)) ||
         (level !== undefined && !levels.has(level)) ||
-        (!message?.text?.length && !message?.markdown?.length) ||
-        (message?.text !== undefined && typeof message.text !== 'string') ||
+        typeof message?.text !== 'string' || !message.text.length ||
         (message?.markdown !== undefined && typeof message.markdown !== 'string')
       ) {
         throw new Error('The CodeQL report contains invalid result metadata.')
       }
-      const component = componentIndex === -1 ? run.tool.driver : run.tool.extensions?.[componentIndex]
+      const component = componentIndex === undefined ? run.tool.driver : run.tool.extensions?.[componentIndex]
       const rule = component?.rules?.find((item) => item.id === id)
       if (!rule) throw new Error('A CodeQL result was missing its rule metadata.')
       const securitySeverity = rule.properties?.['security-severity']
