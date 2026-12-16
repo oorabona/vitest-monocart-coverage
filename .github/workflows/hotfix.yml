@@ -31,7 +31,7 @@ jobs:
         env:
           INCREMENT: ${{ inputs.increment }}
         run: node .github/scripts/prepare-release.mjs "$INCREMENT" '' "$RUNNER_TEMP"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-patch
           path: |
