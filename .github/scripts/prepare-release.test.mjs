@@ -76,7 +76,7 @@ test('prepares the requested version and a reversible patch without creating com
   await t.test('preserves the manually prepared notes in the next release', () => {
     git('restore', '--source', base, '--', ...releaseFiles)
     const changelogPath = join(repo, 'CHANGELOG.md')
-    const notes = '    Preserve the leading indentation\n\n### Fixed\n\n- Leave $$$$ and $& as written.\n\n---\n\n```markdown\n## [4.0.1]\nA heading in a code sample\n```\n\n[4.0.1]: https://example.invalid/old\n\nKeep the rest of the notes.'
+    const notes = '    Preserve the leading indentation\n\n### Fixed\n\n- Leave $$$$ and $& as written.\n\n<!--\n  ## [4.0.1]\nA heading in an HTML comment\n-->\n\n---\n\n```markdown\n<!-- literal comment opener -->\n## [4.0.1]\nA heading in a code sample\n```\n\n[4.0.1]: https://example.invalid/old\n\nKeep the rest of the notes.'
     const original = readFileSync(changelogPath, 'utf8')
     writeFileSync(changelogPath, original.replace('## [Unreleased]', () => `\`\`\`inline\`\`\`\n\n## [Unreleased] ##\n\n${notes}`) +
       '\n## [Old example]\n\n```markdown\n## [4.0.1]\n```\n')
@@ -124,5 +124,38 @@ test('prepares the requested version and a reversible patch without creating com
     assert.match(run.stderr, /already has a section for 4\.0\.1/)
     assert.deepEqual(readdirSync(artifacts), [])
     assert.equal(gitState(), originalRefs)
+  })
+
+  await t.test('refuses a target tag even without a target changelog section', () => {
+    git('restore', '--source', base, '--', ...releaseFiles)
+    const packagePath = join(repo, 'package.json')
+    const pkg = JSON.parse(readFileSync(packagePath, 'utf8'))
+    writeFileSync(packagePath, JSON.stringify({ ...pkg, version: '3.0.0' }, null, 2))
+    const changelogPath = join(repo, 'CHANGELOG.md')
+    writeFileSync(changelogPath, readFileSync(changelogPath, 'utf8').replace(/^## \[3\.0\.1\].*$/m, '## [Earlier release]'))
+    const artifacts = join(tmp, 'existing-target-tag')
+    mkdirSync(artifacts)
+    const run = spawnSync(process.execPath, [script, 'patch', '', artifacts], {
+      cwd: repo, env, encoding: 'utf8',
+    })
+    assert.equal(run.status, 1)
+    assert.match(run.stderr, /target tag v3\.0\.1 already exists/)
+    assert.deepEqual(readdirSync(artifacts), [])
+    assert.equal(gitState(), originalRefs)
+  })
+
+  await t.test('refuses a target tag visible only on the clone origin', () => {
+    assert.ok(git('ls-remote', '--refs', 'origin', 'refs/tags/v3.0.1'))
+    git('update-ref', '-d', 'refs/tags/v3.0.1')
+    const remoteOnlyRefs = gitState()
+    const artifacts = join(tmp, 'remote-target-tag')
+    mkdirSync(artifacts)
+    const run = spawnSync(process.execPath, [script, 'patch', '', artifacts], {
+      cwd: repo, env, encoding: 'utf8',
+    })
+    assert.equal(run.status, 1)
+    assert.match(run.stderr, /target tag v3\.0\.1 already exists on origin/)
+    assert.deepEqual(readdirSync(artifacts), [])
+    assert.equal(gitState(), remoteOnlyRefs)
   })
 })
