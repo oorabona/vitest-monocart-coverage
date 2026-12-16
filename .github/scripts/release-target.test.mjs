@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { planRelease, releaseNotes, versionInfo } from './release-target.mjs'
+
+const repository = 'oorabona/vitest-monocart-coverage'
+const sha = '1'.repeat(40)
+const tagObject = '2'.repeat(40)
+const manifest = { name: '@oorabona/vitest-monocart-coverage', version: '4.0.1' }
+const ci = { head_sha: sha, head_branch: 'main', event: 'push', path: '.github/workflows/ci.yml', conclusion: 'success' }
+
+function fixture(mode = 'new') {
+  const gitResults = new Map([
+    [`show ${sha}:package.json`, JSON.stringify(manifest)],
+    [`show ${sha}^:package.json`, JSON.stringify({ ...manifest, version: '4.0.0' })],
+    ['rev-list --first-parent origin/main', `${'3'.repeat(40)}\n${sha}`],
+    ['tag --list v4.0.1', ''],
+    ['rev-parse --verify refs/tags/v4.0.1', tagObject],
+    ['rev-parse --verify refs/tags/v4.0.1^{commit}', sha],
+  ])
+  const options = {
+    mode,
+    ref: 'refs/heads/main',
+    sha,
+    requestedTag: 'v4.0.1',
+    repository,
+    git: (...args) => {
+      const command = args.join(' ')
+      assert.ok(gitResults.has(command), command)
+      return gitResults.get(command)
+    },
+    api: async (route) => {
+      assert.equal(route, `/repos/${repository}/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=${sha}`)
+      return { workflow_runs: [ci] }
+    },
+    isPublished: async (version) => {
+      assert.equal(version, '4.0.1')
+      return false
+    },
+  }
+  return { gitResults, options }
+}
+
+test('admits a prepared version on main only with exact successful push CI', async () => {
+  const { options, gitResults } = fixture()
+  assert.deepEqual(await planRelease(options), {
+    version: '4.0.1', tag: 'v4.0.1', prerelease: false, distTag: 'latest', sha, existingObject: null,
+  })
+  await assert.rejects(planRelease({ ...options, ref: 'refs/heads/release' }), /from main/)
+  await assert.rejects(planRelease({ ...options, ref: 'refs/tags/v4.0.1' }), /from main/)
+  await assert.rejects(planRelease({ ...options, sha: '123' }), /complete release commit/)
+  await assert.rejects(planRelease({ ...options, api: async () => ({ workflow_runs: [{ ...ci, event: 'pull_request' }] }) }), /no successful main CI/)
+  gitResults.set(`show ${sha}^:package.json`, JSON.stringify(manifest))
+  await assert.rejects(planRelease(options), /introduces the release version/)
+  gitResults.set('rev-list --first-parent origin/main', '3'.repeat(40))
+  await assert.rejects(planRelease(options), /first-parent history/)
+})
+
+test('existing lightweight and annotated tags never authorize a new tag', async () => {
+  for (const rawTag of [sha, tagObject]) {
+    const { options, gitResults } = fixture()
+    gitResults.set('tag --list v4.0.1', 'v4.0.1')
+    gitResults.set('rev-parse --verify refs/tags/v4.0.1', rawTag)
+    await assert.rejects(planRelease(options), /Tag already exists at this commit/)
+    gitResults.set('rev-parse --verify refs/tags/v4.0.1^{commit}', '9'.repeat(40))
+    await assert.rejects(planRelease(options), /Tag already points elsewhere/)
+  }
+})
+
+test('npm retry uses a tested tag commit and rejects an already published version', async () => {
+  const { options, gitResults } = fixture('retry')
+  assert.equal((await planRelease(options)).sha, sha)
+  await assert.rejects(planRelease({ ...options, isPublished: async () => true }), /already on npm/)
+  await assert.rejects(planRelease({ ...options, api: async () => ({ workflow_runs: [] }) }), /no successful main CI/)
+  gitResults.delete('rev-parse --verify refs/tags/v4.0.1^{commit}')
+  await assert.rejects(planRelease(options), /refs\/tags\/v4\.0\.1/)
+})
+
+test('historical GitHub repair cannot ask for npm credentials or a CI fallback', async () => {
+  const { options } = fixture('github-only')
+  const denied = async () => { throw new Error('Unexpected external request') }
+  const plan = await planRelease({ ...options, isPublished: denied, api: denied })
+  assert.equal(plan.tag, 'v4.0.1')
+  assert.equal(plan.existingObject, tagObject)
+})
+
+test('prereleases select a non-latest npm tag and release notes are version-specific', () => {
+  assert.equal(versionInfo('4.0.1-rc.0').distTag, 'rc')
+  assert.equal(versionInfo('4.0.1-0').distTag, 'next')
+  assert.equal(versionInfo('4.0.1-latest.0').distTag, 'next')
+  assert.equal(releaseNotes('## [4.0.1] - date\n\n- Fix\n\n## [4.0.0]\n\nOld', '4.0.1'), '- Fix')
+})

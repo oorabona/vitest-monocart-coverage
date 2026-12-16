@@ -1,76 +1,178 @@
 name: Publish
-# Standard release workflow for publishing to npm via OIDC trusted publishing.
-# Triggered manually after CI passes on main.
-# For other release types, see:
-#   - retry-publish.yml: Republish existing versions to npm/GitHub
-#   - hotfix.yml: Create urgent patch releases
-#   - republish.yml: Exceptional republish (tag movement)
-
-permissions:
-  contents: write
-  id-token: write
 
 on:
   workflow_dispatch:
     inputs:
-      release_type:
-        description: 'Semver increment (patch, minor, major, prerelease)'
+      operation:
+        description: Publish a prepared version or retry npm for an existing tag
         type: choice
-        default: patch
-        options: [patch, minor, major, prerelease]
-      preid:
-        description: 'Pre-release identifier (e.g., rc, beta)'
-        type: string
-        required: false
+        default: new
+        options: [new, retry]
       commit_sha:
-        description: 'Commit SHA to release (defaults to HEAD of main)'
+        description: Full SHA of the prepared main commit for a new release
         type: string
-        required: false
+      tag_name:
+        description: Existing version tag for an npm retry
+        type: string
+      dry_run:
+        description: Validate and pack without creating a tag or publishing
+        type: boolean
+        default: true
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
 
 concurrency:
-  group: publish-${{ github.ref }}
+  group: monocart-release
   cancel-in-progress: false
 
 jobs:
-  release:
+  pack:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    name: Release
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      sha: ${{ steps.target.outputs.sha }}
+      version: ${{ steps.target.outputs.version }}
+      tag: ${{ steps.target.outputs.tag }}
+      prerelease: ${{ steps.target.outputs.prerelease }}
+      dist-tag: ${{ steps.target.outputs.distTag }}
+      digest: ${{ steps.package.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.commit_sha || 'main' }}
           fetch-depth: 0
-
-      - uses: pnpm/action-setup@v4
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-          cache: 'pnpm'
-          registry-url: https://registry.npmjs.org/
-
-      - run: pnpm install --frozen-lockfile
-
-      - name: Build dist
-        run: pnpm build
-
-      - name: Verify dist
-        run: |
-          if [ ! -f "./dist/index.js" ]; then
-            echo "Error: dist/index.js not found after build."
-            exit 1
-          fi
-          echo "dist build is valid."
-
-      - name: Configure Git
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-      - name: Run release-it with changelog update
-        run: |
-          pnpm release-it --ci \
-            --increment ${{ github.event.inputs.release_type || 'patch' }} \
-            ${{ github.event.inputs.preid && format('--preRelease {0}', github.event.inputs.preid) || '' }} \
-            ${{ github.event.inputs.commit_sha && '--git.requireBranch=' || '' }}
+      - name: Require CI for the exact release commit
+        id: target
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_MODE: ${{ inputs.operation }}
+          RELEASE_SHA: ${{ inputs.commit_sha }}
+          RELEASE_TAG: ${{ inputs.tag_name }}
+        run: node .github/scripts/release-target.mjs
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.target.outputs.sha }}
+          path: release-source
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: release-source/package.json
+      - name: Build and pack the validated source
+        id: package
+        working-directory: release-source
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          mkdir "$RUNNER_TEMP/release-package"
+          npm pack --ignore-scripts --json --pack-destination "$RUNNER_TEMP/release-package" > "$RUNNER_TEMP/package.json"
+          filename=$(jq -er '.[0].filename | select(test("^[A-Za-z0-9._-]+\\.tgz$"))' "$RUNNER_TEMP/package.json")
+          archive="$RUNNER_TEMP/release-package/release.tgz"
+          mv -- "$RUNNER_TEMP/release-package/$filename" "$archive"
+          test -s "$archive"
+          test -s "$RUNNER_TEMP/release-notes.md"
+          digest=$(sha256sum "$archive" | cut -d ' ' -f1)
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-release
+          path: |
+            ${{ runner.temp }}/release-package/release.tgz
+            ${{ runner.temp }}/release-notes.md
+          if-no-files-found: error
+
+  tag:
+    if: github.ref == 'refs/heads/main' && !inputs.dry_run && inputs.operation == 'new'
+    needs: pack
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.pack.outputs.sha }}
+      - name: Create the recoverable release tag
+        env:
+          RELEASE_TAG: ${{ needs.pack.outputs.tag }}
+          RELEASE_SHA: ${{ needs.pack.outputs.sha }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git tag -a "$RELEASE_TAG" "$RELEASE_SHA" -m "Release $RELEASE_TAG"
+          git push origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
+
+  npm:
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && !inputs.dry_run &&
+      needs.pack.result == 'success' &&
+      ((inputs.operation == 'new' && needs.tag.result == 'success') || inputs.operation == 'retry')
+    needs: [pack, tag]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org/
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-release
+          path: ${{ runner.temp }}/package
+      - name: Verify the artifact and publish it to npm
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_DIGEST: ${{ needs.pack.outputs.digest }}
+          RELEASE_VERSION: ${{ needs.pack.outputs.version }}
+          RELEASE_TAG: ${{ needs.pack.outputs.tag }}
+          RELEASE_SHA: ${{ needs.pack.outputs.sha }}
+          NPM_DIST_TAG: ${{ needs.pack.outputs.dist-tag }}
+        run: |
+          archive="$RUNNER_TEMP/package/release-package/release.tgz"
+          printf '%s  %s\n' "$RELEASE_DIGEST" "$archive" | sha256sum --check
+          tar -xOf "$archive" package/package.json | jq -e --arg version "$RELEASE_VERSION" \
+            '.name == "@oorabona/vitest-monocart-coverage" and .version == $version and .private != true'
+          ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG")
+          type=$(jq -er '.object.type' <<< "$ref")
+          object=$(jq -er '.object.sha' <<< "$ref")
+          while [[ "$type" == tag ]]; do
+            ref=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$object")
+            type=$(jq -er '.object.type' <<< "$ref")
+            object=$(jq -er '.object.sha' <<< "$ref")
+          done
+          [[ "$type" == commit && "$object" == "$RELEASE_SHA" ]]
+          npm publish "$archive" --ignore-scripts --provenance --access public \
+            --registry=https://registry.npmjs.org/ --tag "$NPM_DIST_TAG"
+
+  github-release:
+    if: github.ref == 'refs/heads/main' && !inputs.dry_run
+    needs: [pack, npm]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-release
+          path: ${{ runner.temp }}/package
+      - name: Publish notes for the verified tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.pack.outputs.tag }}
+          PRERELEASE: ${{ needs.pack.outputs.prerelease }}
+        run: |
+          args=(--verify-tag --title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/package/release-notes.md")
+          if [[ "$PRERELEASE" == true ]]; then args+=(--prerelease); fi
+          gh release create "$RELEASE_TAG" "${args[@]}"

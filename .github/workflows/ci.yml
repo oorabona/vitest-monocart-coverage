@@ -34,6 +34,7 @@ jobs:
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
+      - run: node --test .github/scripts/release-target.test.mjs
       - run: pnpm run typecheck
       # - run: pnpm run typecheck:tests
       - run: pnpm run test:coverage
