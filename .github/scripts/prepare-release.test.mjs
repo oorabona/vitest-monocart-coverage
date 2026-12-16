@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 const source = resolve(process.cwd())
-const script = fileURLToPath(new URL('./prepare-release.sh', import.meta.url))
+const script = fileURLToPath(new URL('./prepare-release.mjs', import.meta.url))
 const base = '4383986dda857c28f82cbb881c0b5bf76de4cca1'
 const releaseFiles = ['CHANGELOG.md', 'package.json']
 
@@ -20,6 +20,9 @@ test('prepares the requested version and a reversible patch without creating com
   execFileSync('git', ['clone', '--quiet', '--shared', '--no-checkout', source, repo], { env })
   const git = (...args) => execFileSync('git', args, { cwd: repo, env, encoding: 'utf8' }).trim()
   git('switch', '--quiet', '--force-create', 'main', base)
+  if (!git('tag', '--list', 'v4.0.0')) {
+    git('fetch', '--quiet', 'https://github.com/oorabona/vitest-monocart-coverage.git', 'tag', 'v4.0.0')
+  }
   symlinkSync(join(source, 'node_modules'), join(repo, 'node_modules'), 'dir')
   const gitState = () => git('for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads', 'refs/tags')
   const originalRefs = gitState()
@@ -36,7 +39,7 @@ test('prepares the requested version and a reversible patch without creating com
       git('restore', '--source', base, '--', ...releaseFiles)
       const artifacts = join(tmp, expected)
       mkdirSync(artifacts)
-      execFileSync('bash', [script, type, identifier, artifacts], { cwd: repo, env, stdio: 'pipe' })
+      execFileSync(process.execPath, [script, type, identifier, artifacts], { cwd: repo, env, stdio: 'pipe' })
       const patch = join(artifacts, 'release.patch')
       assert.equal(readFileSync(join(artifacts, 'release-base.txt'), 'utf8').trim(), base)
       assert.equal(JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).version, expected)
@@ -56,7 +59,7 @@ test('prepares the requested version and a reversible patch without creating com
       git('restore', '--source', base, '--', ...releaseFiles)
       const artifacts = join(tmp, `invalid-${type}`)
       mkdirSync(artifacts)
-      const run = spawnSync('bash', [script, type, identifier, artifacts], {
+      const run = spawnSync(process.execPath, [script, type, identifier, artifacts], {
         cwd: repo,
         env,
         encoding: 'utf8',
@@ -68,4 +71,52 @@ test('prepares the requested version and a reversible patch without creating com
       assert.equal(gitState(), originalRefs)
     })
   }
+
+  await t.test('preserves the manually prepared notes in the next release', () => {
+    git('restore', '--source', base, '--', ...releaseFiles)
+    const changelogPath = join(repo, 'CHANGELOG.md')
+    const notes = '### Fixed\n\n- Preserve the manually written release note.'
+    writeFileSync(changelogPath, readFileSync(changelogPath, 'utf8').replace('## [Unreleased]', `## [Unreleased]\n\n${notes}`))
+    const artifacts = join(tmp, 'manual-notes')
+    mkdirSync(artifacts)
+    execFileSync(process.execPath, [script, 'patch', '', artifacts], { cwd: repo, env, stdio: 'pipe' })
+    assert.match(readFileSync(changelogPath, 'utf8'), /## \[4\.0\.1\][^\n]*\n\s*### Fixed\n\s*- Preserve the manually written release note\./)
+    assert.equal(gitState(), originalRefs)
+  })
+
+  for (const [previous, type, identifier, expected] of [
+    ['4.0.1', 'patch', '', 'Publish the current version 4.0.1'],
+    ['4.0.1-rc.0', 'prerelease', 'beta', 'must be greater than the current version'],
+  ]) {
+    await t.test(`refuses ${type} after ${previous}`, () => {
+      git('restore', '--source', base, '--', ...releaseFiles)
+      const packagePath = join(repo, 'package.json')
+      const pkg = JSON.parse(readFileSync(packagePath, 'utf8'))
+      writeFileSync(packagePath, JSON.stringify({ ...pkg, version: previous }, null, 2))
+      const artifacts = join(tmp, `invalid-${previous}`)
+      mkdirSync(artifacts)
+      const run = spawnSync(process.execPath, [script, type, identifier, artifacts], {
+        cwd: repo, env, encoding: 'utf8',
+      })
+      assert.equal(run.status, 1)
+      assert.ok(run.stderr.includes(expected))
+      assert.deepEqual(readdirSync(artifacts), [])
+      assert.equal(gitState(), originalRefs)
+    })
+  }
+
+  await t.test('refuses to replace an already documented version', () => {
+    git('restore', '--source', base, '--', ...releaseFiles)
+    const changelogPath = join(repo, 'CHANGELOG.md')
+    writeFileSync(changelogPath, `${readFileSync(changelogPath, 'utf8')}\n## [4.0.1] - 2026-12-16\n\nExisting notes.\n`)
+    const artifacts = join(tmp, 'existing-version')
+    mkdirSync(artifacts)
+    const run = spawnSync(process.execPath, [script, 'patch', '', artifacts], {
+      cwd: repo, env, encoding: 'utf8',
+    })
+    assert.equal(run.status, 1)
+    assert.match(run.stderr, /already has a section for 4\.0\.1/)
+    assert.deepEqual(readdirSync(artifacts), [])
+    assert.equal(gitState(), originalRefs)
+  })
 })

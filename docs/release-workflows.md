@@ -164,6 +164,10 @@ Review `package.json` and `CHANGELOG.md` in the version pull request. The workfl
 runs with read-only permissions, needs no npm credentials, and leaves the commit,
 tags and npm registry untouched.
 
+Notes already entered under `[Unreleased]` become the version notes. If that
+section is empty, the workflow generates notes from commits since the current
+version tag. Publish the current version before preparing another one.
+
 ### 🚀 CI & Release (`ci.yml`)
 
 **Trigger:** Manual (`workflow_dispatch`)
