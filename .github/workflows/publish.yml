@@ -146,7 +146,7 @@ jobs:
         with:
           node-version: '24'
           registry-url: https://registry.npmjs.org/
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: verified-release
           path: ${{ runner.temp }}/package
@@ -192,7 +192,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: verified-release
           path: ${{ runner.temp }}/package

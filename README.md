@@ -61,8 +61,9 @@ Vitest V8 Engine → Raw Coverage Data → Source Map Enrichment → Monocart Re
 ```
 
 **Benefits:**
+
 - ⚡ **Maximum Performance**: No code instrumentation overhead (~10% vs ~300% for Istanbul)<sup>[1](#ref1)</sup>
-- 🧩 **Architectural Simplicity**: Single data path, fewer failure points  
+- 🧩 **Architectural Simplicity**: Single data path, fewer failure points
 - 🚀 **Modern Approach**: Leverages V8's native capabilities with smart post-processing
 - 📊 **Istanbul-Level Accuracy**: Since Vitest 3.2.0, V8 coverage uses AST-based remapping that "produces identical coverage reports to Istanbul"<sup>[2](#ref2)</sup>
 
@@ -77,6 +78,7 @@ Code → V8 Native Collection → Raw Data Processing
 ```
 
 **Trade-offs:**
+
 - ✅ **User Choice**: Performance (V8) vs Maximum Precision (Istanbul)
 - ❌ **Added Complexity**: Two codepaths to maintain and debug
 - ❌ **Performance Cost**: Istanbul adds ~300% overhead when chosen<sup>[1](#ref1)</sup>
@@ -84,12 +86,14 @@ Code → V8 Native Collection → Raw Data Processing
 #### 💭 **Why V8-Only Works for Most Cases**
 
 Modern V8 coverage with Vitest 3.2.0+ AST-based remapping achieves Istanbul-level accuracy<sup>[2](#ref2)</sup> for:
+
 - Branch coverage in exception paths
-- Complex conditional expressions  
+- Complex conditional expressions
 - Real-world TypeScript/JavaScript codebases
 - Source map resolution in transformed code<sup>[3](#ref3)</sup>
 
 **Istanbul instrumentation** becomes valuable primarily for:
+
 - Non-V8 environments (Firefox, Bun)<sup>[2](#ref2)</sup>
 - Edge cases in AST parsing of non-standard ECMAScript<sup>[4](#ref4)</sup>
 - Specific compliance requirements where instrumentation is mandated
@@ -97,8 +101,9 @@ Modern V8 coverage with Vitest 3.2.0+ AST-based remapping achieves Istanbul-leve
 #### 🔮 **Future Evolution**
 
 We remain **open to adding Istanbul support** if there's strong community demand, but our philosophy prioritizes:
+
 1. **Performance by default** (V8)
-2. **Simplicity in architecture** 
+2. **Simplicity in architecture**
 3. **Excellence in the common case**
 
 This approach serves 95% of use cases excellently while keeping the codebase maintainable and fast.
@@ -235,6 +240,7 @@ export default defineConfig({
 ```
 
 Run both configurations:
+
 ```bash
 # Node.js tests
 vitest --coverage
@@ -265,6 +271,7 @@ flowchart LR
 ```
 
 **Key Steps:**
+
 1. **Vitest Configuration**: Automatically sets V8 as coverage engine
 2. **Data Interception**: Captures raw coverage before Istanbul transformation
 3. **Source Enrichment**: Adds source code and maps from Vite's transform cache
@@ -282,17 +289,17 @@ export default defineConfig({
       name: 'My Project Coverage',
       outputDir: './coverage',
       reports: ['html', 'console-details', 'lcov'],
-      
+
       // Advanced options
       sourcePath: 'src',
-      sourceFilter: (filePath) => !filePath.includes('node_modules'),
+      sourceFilter: filePath => !filePath.includes('node_modules'),
       cleanCache: true,
       logging: 'info',
-      
+
       // Callback after report generation
-      onEnd: (results) => {
+      onEnd: results => {
         console.log('Coverage complete!', results)
-      }
+      },
     }),
   },
 })
@@ -303,12 +310,13 @@ export default defineConfig({
 You can also use external configuration files. The provider automatically searches for config files in this order:
 
 1. `monocart.config.mjs`
-2. `monocart.config.js` 
+2. `monocart.config.js`
 3. `monocart.config.cjs`
 4. `monocart.config.ts`
 5. `monocart.config.json`
 
 **monocart.config.ts:**
+
 ```ts
 export default {
   name: 'My Project Coverage',
@@ -318,13 +326,14 @@ export default {
   sourceFilter: (filePath: string) => {
     return !filePath.includes('test') && !filePath.includes('node_modules')
   },
-  onEnd: (results) => {
+  onEnd: results => {
     console.log(`Coverage complete! ${results.summary.statements.pct}% statements covered`)
-  }
+  },
 }
 ```
 
 **monocart.config.json:**
+
 ```json
 {
   "name": "JSON Config Example",
@@ -335,6 +344,7 @@ export default {
 ```
 
 **vitest.config.ts:**
+
 ```ts
 import { defineConfig } from 'vitest/config'
 import { withMonocartProvider } from '@oorabona/vitest-monocart-coverage'
@@ -351,7 +361,7 @@ export default defineConfig({
 The provider validates critical configuration properties at runtime:
 
 - `outputDir` must be a string if provided
-- `reports` must be an array if provided  
+- `reports` must be an array if provided
 - `sourceFilter` must be a function if provided
 - `logging` must be one of: "debug", "info", "warn", "error"
 - `onEnd` must be a function if provided
@@ -362,18 +372,18 @@ Invalid configurations will throw clear error messages indicating the expected t
 
 All configuration options for the Monocart provider:
 
-| Option | Type | Default | Description |
-|--------|------|---------|-------------|
-| `name` | `string` | "Vitest Monocart Coverage" | Name displayed in coverage reports |
-| `outputDir` | `string` | "./coverage" | Directory where reports will be generated |
-| `reports` | `string[]` | ["v8", "console-details"] | Report formats to generate |
-| `lcov` | `boolean` | `true` | Generate LCOV format report |
-| `sourcePath` | `string` | `undefined` | Source path mapping for reports |
-| `sourceFilter` | `function` | `undefined` | Function to filter which files to include |
-| `cleanCache` | `boolean` | `true` | Clean cache before generating reports |
-| `logging` | `string` | "info" | Logging level: "debug", "info", "warn", "error" |
-| `css` | `boolean` | `false` | Reserved for browser CSS rule coverage ([issue #42](https://github.com/oorabona/vitest-monocart-coverage/issues/42)) |
-| `onEnd` | `function` | `undefined` | Callback executed after report generation |
+| Option         | Type       | Default                    | Description                                                                                                          |
+| -------------- | ---------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `name`         | `string`   | "Vitest Monocart Coverage" | Name displayed in coverage reports                                                                                   |
+| `outputDir`    | `string`   | "./coverage"               | Directory where reports will be generated                                                                            |
+| `reports`      | `string[]` | ["v8", "console-details"]  | Report formats to generate                                                                                           |
+| `lcov`         | `boolean`  | `true`                     | Generate LCOV format report                                                                                          |
+| `sourcePath`   | `string`   | `undefined`                | Source path mapping for reports                                                                                      |
+| `sourceFilter` | `function` | `undefined`                | Function to filter which files to include                                                                            |
+| `cleanCache`   | `boolean`  | `true`                     | Clean cache before generating reports                                                                                |
+| `logging`      | `string`   | "info"                     | Logging level: "debug", "info", "warn", "error"                                                                      |
+| `css`          | `boolean`  | `false`                    | Reserved for browser CSS rule coverage ([issue #42](https://github.com/oorabona/vitest-monocart-coverage/issues/42)) |
+| `onEnd`        | `function` | `undefined`                | Callback executed after report generation                                                                            |
 
 ## Report Types
 
@@ -400,13 +410,13 @@ This ensures seamless integration with your existing Vitest setup while providin
 
 ### Browser vs Node.js Mode Differences
 
-| Feature | Node.js Mode | Browser Mode |
-|---------|-------------|--------------|
-| **Import** | `@oorabona/vitest-monocart-coverage` | `@oorabona/vitest-monocart-coverage/browser` |
-| **Environment** | Node.js V8 engine | Chromium browser via CDP |
-| **Dependencies** | `@vitest/coverage-v8` | `@vitest/browser` and `@vitest/browser-playwright` for Chromium |
-| **Performance** | Fastest | Slightly slower (browser startup) |
-| **Use Cases** | Unit tests, API tests, server code | Component tests, UI integration, frontend code |
+| Feature          | Node.js Mode                         | Browser Mode                                                    |
+| ---------------- | ------------------------------------ | --------------------------------------------------------------- |
+| **Import**       | `@oorabona/vitest-monocart-coverage` | `@oorabona/vitest-monocart-coverage/browser`                    |
+| **Environment**  | Node.js V8 engine                    | Chromium browser via CDP                                        |
+| **Dependencies** | `@vitest/coverage-v8`                | `@vitest/browser` and `@vitest/browser-playwright` for Chromium |
+| **Performance**  | Fastest                              | Slightly slower (browser startup)                               |
+| **Use Cases**    | Unit tests, API tests, server code   | Component tests, UI integration, frontend code                  |
 
 Browser reports track JavaScript execution. CSS rule coverage is tracked in
 [issue #42](https://github.com/oorabona/vitest-monocart-coverage/issues/42).
@@ -433,13 +443,13 @@ This implementation differs from the original in several key ways:
 
 ## References
 
-<a id="ref1"></a>**[1]** Vitest Code Coverage Documentation - Performance Comparison. *"The lead maintainer of Istanbul suggests 10% performance penalty for v8 vs 300% for Istanbul."* Available at: [vitest.dev/guide/coverage](https://vitest.dev/guide/coverage)
+<a id="ref1"></a>**[1]** Vitest Code Coverage Documentation - Performance Comparison. _"The lead maintainer of Istanbul suggests 10% performance penalty for v8 vs 300% for Istanbul."_ Available at: [vitest.dev/guide/coverage](https://vitest.dev/guide/coverage)
 
-<a id="ref2"></a>**[2]** Vitest Guide - AST-Based Coverage Remapping. *"Since v3.2.0 Vitest has used AST based coverage remapping for V8 coverage, which produces identical coverage reports to Istanbul. This allows users to have the speed of V8 coverage with accuracy of Istanbul coverage."* Available at: [vitest.dev/guide/coverage](https://vitest.dev/guide/coverage)
+<a id="ref2"></a>**[2]** Vitest Guide - AST-Based Coverage Remapping. _"Since v3.2.0 Vitest has used AST based coverage remapping for V8 coverage, which produces identical coverage reports to Istanbul. This allows users to have the speed of V8 coverage with accuracy of Istanbul coverage."_ Available at: [vitest.dev/guide/coverage](https://vitest.dev/guide/coverage)
 
-<a id="ref3"></a>**[3]** Vitest Issue #5341 - Source Map Resolution Difference. *"Source map resolution difference between Istanbul and V8 coverage plugins."* Available at: [github.com/vitest-dev/vitest/issues/5341](https://github.com/vitest-dev/vitest/issues/5341)
+<a id="ref3"></a>**[3]** Vitest Issue #5341 - Source Map Resolution Difference. _"Source map resolution difference between Istanbul and V8 coverage plugins."_ Available at: [github.com/vitest-dev/vitest/issues/5341](https://github.com/vitest-dev/vitest/issues/5341)
 
-<a id="ref4"></a>**[4]** Monocart Coverage Reports Documentation. *"AST parsing issues happen when source code is not in standard ECMAScript (like TypeScript or JSX), requiring manual compilation of the source code for these files."* Available at: [npmjs.com/package/monocart-coverage-reports](https://www.npmjs.com/package/monocart-coverage-reports)
+<a id="ref4"></a>**[4]** Monocart Coverage Reports Documentation. _"AST parsing issues happen when source code is not in standard ECMAScript (like TypeScript or JSX), requiring manual compilation of the source code for these files."_ Available at: [npmjs.com/package/monocart-coverage-reports](https://www.npmjs.com/package/monocart-coverage-reports)
 
 ## License
 
