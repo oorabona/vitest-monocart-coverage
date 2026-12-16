@@ -12,6 +12,12 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      verify_dependency_checks:
+        description: Run the dependency age and CodeQL checks against main
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -20,9 +26,10 @@ concurrency:
 jobs:
   dependency-codeql:
     if: >-
-      github.event_name == 'pull_request' && github.event.pull_request.user.id == 49699333 &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      startsWith(github.head_ref, 'dependabot/npm_and_yarn/monocart-compatible-')
+      (github.event_name == 'pull_request' && github.event.pull_request.user.id == 49699333 &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       startsWith(github.head_ref, 'dependabot/npm_and_yarn/monocart-compatible-')) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.verify_dependency_checks)
     name: Dependency CodeQL (${{ matrix.language }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -36,7 +43,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
@@ -50,13 +58,19 @@ jobs:
       - name: Require a complete scan without high or critical findings
         env:
           SARIF_DIRECTORY: ${{ steps.analysis.outputs.sarif-output }}
-        run: node .github/scripts/dependency-codeql.mjs "$SARIF_DIRECTORY"
+          POLICY_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: |
+          git show "$POLICY_SHA:.github/scripts/dependency-codeql.mjs" > "$RUNNER_TEMP/dependency-codeql.mjs"
+          node "$RUNNER_TEMP/dependency-codeql.mjs" "$SARIF_DIRECTORY"
 
   dependency-age:
     runs-on: ubuntu-latest
     name: Dependency Age
     env:
-      CHECK_DEPENDENCY_AGE: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.id == 49699333 && startsWith(github.head_ref, 'dependabot/npm_and_yarn/monocart-compatible-') }}
+      CHECK_DEPENDENCY_AGE: >-
+        ${{ (github.event_name == 'pull_request' && github.event.pull_request.user.id == 49699333 &&
+             startsWith(github.head_ref, 'dependabot/npm_and_yarn/monocart-compatible-')) ||
+            (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.verify_dependency_checks) }}
     steps:
       - uses: actions/checkout@v4
         if: env.CHECK_DEPENDENCY_AGE == 'true'

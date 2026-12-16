@@ -10,12 +10,15 @@ export function verifySarif(document) {
     if (run.tool?.driver?.name !== 'CodeQL' || run.invocations?.some((entry) => entry.executionSuccessful === false)) {
       throw new Error('The CodeQL analysis did not complete successfully.')
     }
+    if (run.results !== undefined && !Array.isArray(run.results)) {
+      throw new Error('The CodeQL report contains invalid results.')
+    }
     for (const result of run.results ?? []) {
       const rule = run.tool.driver.rules?.find((item) => item.id === result.ruleId)
       if (!rule) throw new Error('A CodeQL result was missing its rule metadata.')
       const securitySeverity = rule.properties?.['security-severity']
-      const score = securitySeverity === undefined ? 0 : Number(securitySeverity)
-      if (!Number.isFinite(score) || score >= 7 || (result.level ?? rule.defaultConfiguration?.level) === 'error') {
+      const score = securitySeverity === undefined ? '0' : String(securitySeverity)
+      if (!/^\d+(?:\.\d+)?$/.test(score) || Number(score) >= 7 || (result.level ?? rule.defaultConfiguration?.level) === 'error') {
         throw new Error('CodeQL reported a high-severity finding or could not verify its severity.')
       }
     }

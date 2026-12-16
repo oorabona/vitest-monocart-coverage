@@ -21,7 +21,7 @@ test('requires a valid CodeQL run and rejects absent rule metadata', () => {
 
 test('blocks invalid severity and high or critical findings', () => {
   assert.doesNotThrow(() => verifySarif(report('4.0')))
-  for (const severity of ['unknown', '7.0', '9.5']) {
+  for (const severity of ['unknown', '4.0 unverified', null, '7.0', '9.5']) {
     assert.throws(() => verifySarif(report(severity)), /high-severity finding/)
   }
 })
