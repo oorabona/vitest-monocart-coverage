@@ -68,7 +68,7 @@ jobs:
         run: |
           mkdir release-source
           git archive --format=tar "$RELEASE_SHA" | tar -xf - -C release-source
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           package_json_file: release-source/package.json
       - name: Build and pack the validated source
