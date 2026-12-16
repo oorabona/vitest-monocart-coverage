@@ -18,6 +18,7 @@ This project creates a custom Vitest coverage plugin that connects Vitest to Mon
 ## Code Architecture
 
 ### Build Configuration
+
 - **tsup.config.ts**: Builds both CommonJS and ESM formats from `src/index.ts`
 - **Target**: Node.js 20.19+
 - **External dependencies**: `vitest`, `monocart-coverage-reports`
@@ -26,6 +27,7 @@ This project creates a custom Vitest coverage plugin that connects Vitest to Mon
 - **Development**: `pnpm build:dev` - With source maps for debugging
 
 ### TypeScript Configuration
+
 - **Strict mode enabled** with comprehensive type checking
 - **Module system**: NodeNext with modern ES2022 target
 - **Path aliases**: `@oorabona/vitest-monocart-coverage` maps to `src/index.ts`
@@ -33,6 +35,7 @@ This project creates a custom Vitest coverage plugin that connects Vitest to Mon
 - **Test files**: `tests/**/*.test.ts` (excluded from build)
 
 ### Testing Setup
+
 - **Vitest** with Node.js environment and global test APIs
 - **Coverage**: V8 provider with 90% threshold requirements (branches, functions, lines, statements)
 - **Test isolation**: Enabled with fork pool
@@ -41,11 +44,13 @@ This project creates a custom Vitest coverage plugin that connects Vitest to Mon
 - **Error Testing**: Comprehensive error handling tests for edge cases and fallbacks
 
 ### Code Quality
+
 - **Biome**: Linting and formatting with strict rules
 - **Formatting**: 2-space indentation, single quotes, trailing commas
 - **Pre-commit hooks**: Auto-format and lint on staged files via nano-staged
 
 ### Project Structure
+
 ```
 src/           # Source code (TypeScript)
 tests/         # Test files (*.test.ts)
@@ -65,14 +70,35 @@ The configuration system uses a **dispatch pattern** with Map-based loader regis
 type ConfigLoader = (configPath: string) => Promise<unknown>
 
 const configLoaders = new Map<RegExp, ConfigLoader>([
-  [/\.json$/, async (configPath) => { /* JSON import with type assertion */ }],
-  [/\.cjs$/, async (configPath) => { /* CommonJS require via createRequire */ }],
-  [/\.m?js$/, async (configPath) => { /* ESM dynamic import */ }],
-  [/\.ts$/, async (configPath) => { /* TypeScript with vite-node fallback */ }]
+  [
+    /\.json$/,
+    async configPath => {
+      /* JSON import with type assertion */
+    },
+  ],
+  [
+    /\.cjs$/,
+    async configPath => {
+      /* CommonJS require via createRequire */
+    },
+  ],
+  [
+    /\.m?js$/,
+    async configPath => {
+      /* ESM dynamic import */
+    },
+  ],
+  [
+    /\.ts$/,
+    async configPath => {
+      /* TypeScript with vite-node fallback */
+    },
+  ],
 ])
 ```
 
 **Key Features:**
+
 - **Runtime Validation**: `validateExternalConfig()` validates critical properties with detailed error messages
 - **Auto-Discovery**: Searches config files in priority order: `.mjs` → `.js` → `.cjs` → `.ts` → `.json`
 - **Vitest Integration**: Inherits include/exclude patterns and creates sourceFilter automatically
@@ -80,8 +106,9 @@ const configLoaders = new Map<RegExp, ConfigLoader>([
 - **Error Handling**: Graceful fallbacks for TypeScript loading via vite-node
 
 **Configuration Priority:**
+
 1. Custom options (highest)
-2. External config files 
+2. External config files
 3. Vitest context settings
 4. Default configuration (lowest)
 
@@ -125,18 +152,21 @@ type LogLevel = 'debug' | 'info' | 'warn' | 'error'
 ## Testing Strategy
 
 ### Coverage Target: 100% Branches
+
 - **config.ts**: Achieved through comprehensive edge case testing
 - **Error Scenarios**: Tests for invalid configs, missing files, loader failures
 - **Integration Tests**: Full Vitest + Monocart workflow validation
 - **Mocking Strategy**: Strategic mocks for external dependencies (Monocart, Vitest APIs)
 
 ### Test Organization
+
 - **Unit Tests**: Each source file has corresponding `.test.ts`
 - **Integration Tests**: `full-coverage.test.ts` validates complete workflows
 - **Error Handling**: Specific tests for each error condition and fallback
 - **Configuration Loading**: Tests for all supported config formats and validation
 
 ### Expected stderr Messages
+
 The following stderr messages during testing are **normal and expected**:
 
 - `Failed to generate Monocart coverage report` - Error handling test
