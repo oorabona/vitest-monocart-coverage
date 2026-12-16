@@ -11,7 +11,8 @@ const require = createRequire(import.meta.url)
 const releaseRequire = createRequire(require.resolve('release-it'))
 const configRequire = createRequire(releaseRequire.resolve('c12'))
 const { parseYAML } = configRequire('confbox/yaml')
-const workflow = parseYAML(readFileSync('.github/workflows/publish.yml', 'utf8'))
+const readWorkflow = (name) => parseYAML(readFileSync(`.github/workflows/${name}.yml`, 'utf8'))
+const workflow = readWorkflow('publish')
 const verifyArtifact = workflow.jobs.npm.steps.find((step) => step.id === 'verify-artifact').run
 
 test('the npm job requires a fresh dispatch to recheck the selected channel', () => {
@@ -21,6 +22,59 @@ test('the npm job requires a fresh dispatch to recheck the selected channel', ()
       env: { ...process.env, GITHUB_RUN_ATTEMPT: attempt }, encoding: 'utf8',
     })
     assert.equal(result.status, expected, result.stderr)
+  }
+})
+
+test('GitHub release recovery finalizes drafts without moving Latest or losing authored notes', () => {
+  const publish = workflow.jobs['github-release'].steps.find((step) => step.name === 'Publish notes for the verified tag').run
+  const repair = readWorkflow('retry-publish').jobs.repair.steps.find((step) => step.name === 'Repair GitHub release notes').run
+  const exceptional = readWorkflow('republish').jobs.republish.steps.find((step) => step.name === 'Move the existing tag and update its GitHub release').run
+  const source = '1'.repeat(40)
+  const tag = 'v4.0.1'
+  const ghFixture = `
+    gh() {
+      case "$1 $2" in
+        'api repos/oorabona/vitest-monocart-coverage/commits/v4.0.1') printf '%s\\n' "$RELEASE_SHA" ;;
+        'release view')
+          if [[ "$TEST_RELEASE" == absent ]]; then return 1; fi
+          printf '%s\\n' "$TEST_RELEASE"
+          ;;
+        'release edit'|'release create') printf '%s\\0' "$@" ;;
+        *) return 42 ;;
+      esac
+    }
+    git() {
+      case "$1" in config|tag|push) return 0 ;; *) return 42 ;; esac
+    }
+  `
+  for (const [command, release, hasNotes, prerelease, args] of [
+    [publish, 'true', 'true', 'false', ['edit', tag, '--draft=false', '--prerelease=false', '--latest=false']],
+    [publish, 'false', 'true', 'false', ['edit', tag, '--draft=false', '--prerelease=false']],
+    [repair, 'true', 'false', 'false', ['edit', tag, '--draft=false', '--prerelease=false', '--latest=false']],
+    [repair, 'false', 'true', 'true', ['edit', tag, '--draft=false', '--prerelease=true', '--notes-file', '/tmp/release-notes.md']],
+    [repair, 'absent', 'false', 'false', ['create', tag, '--verify-tag', '--latest=false', '--prerelease=false', '--title', tag, '--notes-file', '/tmp/release-notes.md']],
+    [publish, 'absent', 'true', 'false', ['create', tag, '--verify-tag', '--title', tag, '--notes-file', '/tmp/package/release-notes.md', '--prerelease=false', '--latest=false']],
+    [exceptional, 'absent', 'true', 'false', ['create', tag, '--verify-tag', '--latest=false', '--title', tag, '--notes-file', '/tmp/release-notes.md', '--prerelease=false']],
+  ]) {
+    const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', `${ghFixture}\n${command}`], {
+      env: {
+        ...process.env,
+        GITHUB_REPOSITORY: 'oorabona/vitest-monocart-coverage',
+        GITHUB_RUN_ATTEMPT: '1',
+        RUNNER_TEMP: '/tmp',
+        RELEASE_TAG: tag,
+        RELEASE_SHA: source,
+        OLD_OBJECT: '2'.repeat(40),
+        REASON: 'Recovery fixture',
+        OPERATION: 'retry',
+        TEST_RELEASE: release,
+        HAS_NOTES: hasNotes,
+        PRERELEASE: prerelease,
+      },
+      encoding: 'utf8',
+    })
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(result.stdout.split('\0').slice(0, -1), ['release', ...args])
   }
 })
 
