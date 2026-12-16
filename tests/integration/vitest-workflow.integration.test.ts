@@ -37,27 +37,37 @@ test.describe('Vitest Workflow Integration Tests', () => {
   for (const mode of ['Node', 'Node with separate output', 'Chromium']) {
     test(`reports original TypeScript lines and branches in ${mode}`, () => {
       const workspace = process.cwd()
-      const dependencies = join(workspace, 'node_modules')
+      const consumer = process.env.MONOCART_TEST_CONSUMER
+      const dependencies = join(consumer || workspace, 'node_modules')
       const fixtureModules = join(tempDir, 'node_modules')
       const packageName = '@oorabona/vitest-monocart-coverage'
-      for (const dependency of [
+      const runnerDependencies = [
         'vitest',
         'vite',
         '@vitest/browser',
         '@vitest/browser-playwright',
         '@vitest/coverage-v8',
-        'monocart-coverage-reports',
-        'picomatch',
-        'zod',
-      ]) {
+      ]
+      if (consumer) {
+        runnerDependencies.push('@opentelemetry/api')
+      }
+      for (const dependency of runnerDependencies) {
         const link = join(fixtureModules, dependency)
         mkdirSync(dirname(link), { recursive: true })
         symlinkSync(join(dependencies, dependency), link, 'junction')
       }
+      for (const dependency of ['monocart-coverage-reports', 'picomatch', 'zod']) {
+        symlinkSync(
+          join(workspace, 'node_modules', dependency),
+          join(fixtureModules, dependency),
+          'junction',
+        )
+      }
+      const providerPackage = consumer ? join(dependencies, packageName) : workspace
       const fixturePackage = join(fixtureModules, packageName)
       mkdirSync(fixturePackage, { recursive: true })
-      cpSync(join(workspace, 'package.json'), join(fixturePackage, 'package.json'))
-      cpSync(join(workspace, 'dist'), join(fixturePackage, 'dist'), { recursive: true })
+      cpSync(join(providerPackage, 'package.json'), join(fixturePackage, 'package.json'))
+      cpSync(join(providerPackage, 'dist'), join(fixturePackage, 'dist'), { recursive: true })
 
       mkdirSync(join(tempDir, 'src'))
       writeFileSync(join(tempDir, 'package.json'), '{"type":"module"}')
