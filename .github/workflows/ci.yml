@@ -60,12 +60,15 @@ jobs:
     name: Validate packed coverage on Vitest 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
+      - run: node --test .github/scripts/prepare-release.test.mjs
       - run: pnpm build
       - name: Install the packed provider and aligned Vitest packages
         env:
