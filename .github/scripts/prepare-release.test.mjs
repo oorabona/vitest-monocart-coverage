@@ -47,6 +47,7 @@ test('prepares the requested version and a reversible patch without creating com
       assert.deepEqual(git('diff', '--name-only', 'HEAD').split('\n'), releaseFiles)
       assert.equal(git('rev-parse', 'HEAD'), base)
       assert.equal(gitState(), originalRefs)
+      assert.deepEqual(git('apply', '--numstat', patch).split('\n').map((line) => line.split('\t').at(-1)), releaseFiles)
       git('apply', '--reverse', '--check', patch)
     })
   }
@@ -75,17 +76,18 @@ test('prepares the requested version and a reversible patch without creating com
   await t.test('preserves the manually prepared notes in the next release', () => {
     git('restore', '--source', base, '--', ...releaseFiles)
     const changelogPath = join(repo, 'CHANGELOG.md')
-    const notes = '### Fixed\n\n- Preserve the manually written release note.'
-    writeFileSync(changelogPath, readFileSync(changelogPath, 'utf8').replace('## [Unreleased]', `## [Unreleased]\n\n${notes}`))
+    const notes = '    Preserve the leading indentation\n\n### Fixed\n\n- Leave $$$$ and $& as written.\n\n---\n\n```markdown\n## [4.0.1]\nA heading in a code sample\n```\n\nKeep the rest of the notes.'
+    writeFileSync(changelogPath, readFileSync(changelogPath, 'utf8').replace('## [Unreleased]', () => `## [Unreleased]\n\n${notes}`))
     const artifacts = join(tmp, 'manual-notes')
     mkdirSync(artifacts)
     execFileSync(process.execPath, [script, 'patch', '', artifacts], { cwd: repo, env, stdio: 'pipe' })
-    assert.match(readFileSync(changelogPath, 'utf8'), /## \[4\.0\.1\][^\n]*\n\s*### Fixed\n\s*- Preserve the manually written release note\./)
+    const changelog = readFileSync(changelogPath, 'utf8')
+    assert.ok(changelog.slice(changelog.indexOf('## [4.0.1] - ')).includes(notes))
     assert.equal(gitState(), originalRefs)
   })
 
   for (const [previous, type, identifier, expected] of [
-    ['4.0.1', 'patch', '', 'Publish the current version 4.0.1'],
+    ['4.0.1', 'patch', '', 'The current version 4.0.1 needs its tag'],
     ['4.0.1-rc.0', 'prerelease', 'beta', 'must be greater than the current version'],
   ]) {
     await t.test(`refuses ${type} after ${previous}`, () => {

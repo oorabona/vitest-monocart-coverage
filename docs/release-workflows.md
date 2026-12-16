@@ -166,7 +166,8 @@ tags and npm registry untouched.
 
 Notes already entered under `[Unreleased]` become the version notes. If that
 section is empty, the workflow generates notes from commits since the current
-version tag. Publish the current version before preparing another one.
+version tag. The current version must have its tag in the branch history before
+another version can be prepared.
 
 ### 🚀 CI & Release (`ci.yml`)
 
