@@ -38,6 +38,7 @@ function preserveVitestOptions(vitestDefaults?: any) {
 
   return {
     ...(vitestDefaults.extension && { extension: vitestDefaults.extension }),
+    ...(vitestDefaults.reportsDirectory && { reportsDirectory: vitestDefaults.reportsDirectory }),
     ...(vitestDefaults.all !== undefined && { all: vitestDefaults.all }),
     ...(vitestDefaults.cleanOnRerun !== undefined && {
       cleanOnRerun: vitestDefaults.cleanOnRerun,

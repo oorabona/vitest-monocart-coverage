@@ -9,7 +9,6 @@ export class MonocartReporter {
   public readonly config: RequiredMonocartCoverageOptions
   private logger: Logger
   private mcr: CoverageReport | null = null
-  private coverageDataCollection: any[] = []
 
   private constructor(
     config: RequiredMonocartCoverageOptions,
@@ -76,9 +75,6 @@ export class MonocartReporter {
       ...entry,
       functions: Array.isArray(entry.functions) ? entry.functions : [],
     }))
-
-    // Like vitest-monocart-coverage: collect coverage data
-    this.coverageDataCollection.push(...normalizedData)
 
     // Initialize MCR if not done yet
     await this.initializeMCR()

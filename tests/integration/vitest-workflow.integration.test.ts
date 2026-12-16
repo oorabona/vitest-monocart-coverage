@@ -79,6 +79,7 @@ export function label(enabled: boolean): string {
       const browser = mode === 'Chromium'
       const separateOutput = mode === 'Node with separate output'
       const outputDir = separateOutput ? 'monocart' : 'coverage'
+      const reportsDirectory = separateOutput ? 'worker-coverage' : 'coverage'
       const reports = join(tempDir, outputDir)
       const staleReport = join(reports, 'previous-report.txt')
       if (separateOutput) {
@@ -96,6 +97,18 @@ test('covers only the enabled branch', () => {
 })
 `,
       )
+      if (separateOutput) {
+        writeFileSync(
+          join(tempDir, 'worker-directory.test.ts'),
+          `
+import { existsSync } from 'node:fs'
+import { expect, test } from 'vitest'
+test('Vitest uses the requested worker coverage directory', () => {
+  expect(existsSync('worker-coverage/.tmp')).toBe(true)
+})
+`,
+        )
+      }
       const helper = browser ? 'withMonocartBrowserProvider' : 'withMonocartProvider'
       const browserImport = browser ? "import { playwright } from '@vitest/browser-playwright'" : ''
       const browserOptions = browser
@@ -109,7 +122,7 @@ ${browserImport}
 export default ${helper}({
   test: {
     ${browserOptions}
-    coverage: { include: ['src/**/*'], reportsDirectory: 'coverage' },
+    coverage: { include: ['src/**/*'], reportsDirectory: '${reportsDirectory}' },
   },
 }, { outputDir: '${outputDir}', reports: ['html', 'lcov'] })
 `,
@@ -131,7 +144,7 @@ export default ${helper}({
       ).toEqual(['SF:src/branch.ts'])
       expect(readFileSync(join(reports, 'index.html'), 'utf8')).toContain('href="branch.ts.html"')
       expect(readFileSync(join(reports, 'branch.ts.html'), 'utf8')).toContain('Label.On')
-      expect(existsSync(join(tempDir, 'coverage', '.tmp'))).toBe(false)
+      expect(existsSync(join(tempDir, reportsDirectory, '.tmp'))).toBe(false)
       if (separateOutput) {
         expect(existsSync(staleReport)).toBe(false)
       }
