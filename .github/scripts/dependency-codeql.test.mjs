@@ -25,3 +25,14 @@ test('blocks invalid severity and high or critical findings', () => {
     assert.throws(() => verifySarif(report(severity)), /high-severity finding/)
   }
 })
+
+test('reads rule metadata from CodeQL query-pack extensions', () => {
+  const analysis = report('4.0')
+  const run = analysis.runs[0]
+  run.tool.extensions = [{ name: 'codeql/actions-queries', rules: run.tool.driver.rules }]
+  delete run.tool.driver.rules
+  run.results[0].rule = { id: 'check', index: 0, toolComponent: { index: 0 } }
+  assert.doesNotThrow(() => verifySarif(analysis))
+  run.tool.extensions[0].rules[0].properties['security-severity'] = '9.5'
+  assert.throws(() => verifySarif(analysis), /high-severity finding/)
+})

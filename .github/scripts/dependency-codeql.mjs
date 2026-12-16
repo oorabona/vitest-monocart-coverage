@@ -14,7 +14,9 @@ export function verifySarif(document) {
       throw new Error('The CodeQL report contains invalid results.')
     }
     for (const result of run.results ?? []) {
-      const rule = run.tool.driver.rules?.find((item) => item.id === result.ruleId)
+      const componentIndex = result.rule?.toolComponent?.index
+      const component = componentIndex === undefined ? run.tool.driver : run.tool.extensions?.[componentIndex]
+      const rule = component?.rules?.find((item) => item.id === (result.ruleId ?? result.rule?.id))
       if (!rule) throw new Error('A CodeQL result was missing its rule metadata.')
       const securitySeverity = rule.properties?.['security-severity']
       const score = securitySeverity === undefined ? '0' : String(securitySeverity)
