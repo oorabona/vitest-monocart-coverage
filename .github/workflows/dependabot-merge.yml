@@ -34,7 +34,7 @@ jobs:
          startsWith(github.event.workflow_run.head_branch, 'dependabot/npm_and_yarn/monocart-compatible-')))
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
