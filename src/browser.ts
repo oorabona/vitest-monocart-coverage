@@ -64,6 +64,6 @@ export default {
   },
 }
 
+export type { ScriptCoverageWithOffset } from './types.js'
 // Also export named exports for compatibility
 export { loadProvider }
-export type { ScriptCoverageWithOffset } from './types.js'
