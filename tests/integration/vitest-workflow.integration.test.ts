@@ -1,7 +1,17 @@
 /// <reference lib="dom" />
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { expect, test } from '@playwright/test'
 
 declare global {
@@ -23,6 +33,133 @@ test.describe('Vitest Workflow Integration Tests', () => {
       rmSync(tempDir, { recursive: true, force: true })
     }
   })
+
+  for (const mode of ['Node', 'Node with separate output', 'Chromium']) {
+    test(`reports original TypeScript lines and branches in ${mode}`, () => {
+      const workspace = process.cwd()
+      const consumer = process.env.MONOCART_TEST_CONSUMER
+      const dependencies = join(consumer || workspace, 'node_modules')
+      const fixtureModules = join(tempDir, 'node_modules')
+      const packageName = '@oorabona/vitest-monocart-coverage'
+      const runnerDependencies = [
+        'vitest',
+        'vite',
+        '@vitest/browser',
+        '@vitest/browser-playwright',
+        '@vitest/coverage-v8',
+      ]
+      if (consumer) {
+        runnerDependencies.push('@opentelemetry/api')
+      }
+      for (const dependency of runnerDependencies) {
+        const link = join(fixtureModules, dependency)
+        mkdirSync(dirname(link), { recursive: true })
+        symlinkSync(join(dependencies, dependency), link, 'junction')
+      }
+      for (const dependency of ['monocart-coverage-reports', 'picomatch', 'zod']) {
+        symlinkSync(
+          join(workspace, 'node_modules', dependency),
+          join(fixtureModules, dependency),
+          'junction',
+        )
+      }
+      const providerPackage = consumer ? join(dependencies, packageName) : workspace
+      const fixturePackage = join(fixtureModules, packageName)
+      mkdirSync(fixturePackage, { recursive: true })
+      cpSync(join(providerPackage, 'package.json'), join(fixturePackage, 'package.json'))
+      cpSync(join(providerPackage, 'dist'), join(fixturePackage, 'dist'), { recursive: true })
+
+      mkdirSync(join(tempDir, 'src'))
+      writeFileSync(join(tempDir, 'package.json'), '{"type":"module"}')
+      writeFileSync(
+        join(tempDir, 'src/branch.ts'),
+        `enum Label {
+  On = 'on',
+  Off = 'off',
+}
+
+export function label(enabled: boolean): string {
+  if (enabled) {
+    return Label.On
+  }
+  return Label.Off
+}
+`,
+      )
+      const browser = mode === 'Chromium'
+      const separateOutput = mode === 'Node with separate output'
+      const outputDir = separateOutput ? 'monocart' : 'coverage'
+      const reportsDirectory = separateOutput ? 'worker-coverage' : 'coverage'
+      const reports = join(tempDir, outputDir)
+      const staleReport = join(reports, 'previous-report.txt')
+      if (separateOutput) {
+        mkdirSync(reports)
+        writeFileSync(staleReport, 'Previous report')
+      }
+      writeFileSync(
+        join(tempDir, 'branch.test.ts'),
+        `
+import { expect, test } from 'vitest'
+import { label } from './src/branch'
+test('covers only the enabled branch', () => {
+  expect(typeof document).toBe(${JSON.stringify(browser ? 'object' : 'undefined')})
+  expect(label(true)).toBe('on')
+})
+`,
+      )
+      if (separateOutput) {
+        writeFileSync(
+          join(tempDir, 'worker-directory.test.ts'),
+          `
+import { existsSync } from 'node:fs'
+import { expect, test } from 'vitest'
+test('Vitest uses the requested worker coverage directory', () => {
+  expect(existsSync('worker-coverage/.tmp')).toBe(true)
+})
+`,
+        )
+      }
+      const helper = browser ? 'withMonocartBrowserProvider' : 'withMonocartProvider'
+      const browserImport = browser ? "import { playwright } from '@vitest/browser-playwright'" : ''
+      const browserOptions = browser
+        ? "browser: { enabled: true, headless: true, provider: playwright(), instances: [{ browser: 'chromium' }] },"
+        : ''
+      writeFileSync(
+        join(tempDir, 'vitest.config.mjs'),
+        `
+import { ${helper} } from '${packageName}'
+${browserImport}
+export default ${helper}({
+  test: {
+    ${browserOptions}
+    coverage: { include: ['src/**/*'], reportsDirectory: '${reportsDirectory}' },
+  },
+}, { outputDir: '${outputDir}', reports: ['html', 'lcov'] })
+`,
+      )
+      const vitest = join(dependencies, 'vitest', 'vitest.mjs')
+      execFileSync(process.execPath, [vitest, 'run', '--coverage'], {
+        cwd: tempDir,
+        timeout: 25_000,
+      })
+
+      const records = readFileSync(join(reports, 'lcov.info'), 'utf8').split('end_of_record\n')
+      const branchRecords = records.filter(record => record.includes('SF:src/branch.ts\n'))
+      expect(branchRecords).toHaveLength(1)
+      expect(branchRecords[0]?.split('\n')).toEqual(
+        expect.arrayContaining(['DA:8,1', 'DA:10,0', 'BRDA:7,1,0,1', 'BRDA:7,1,1,0']),
+      )
+      expect(
+        records.flatMap(record => record.split('\n').filter(line => line.startsWith('SF:'))),
+      ).toEqual(['SF:src/branch.ts'])
+      expect(readFileSync(join(reports, 'index.html'), 'utf8')).toContain('href="branch.ts.html"')
+      expect(readFileSync(join(reports, 'branch.ts.html'), 'utf8')).toContain('Label.On')
+      expect(existsSync(join(tempDir, reportsDirectory, '.tmp'))).toBe(false)
+      if (separateOutput) {
+        expect(existsSync(staleReport)).toBe(false)
+      }
+    })
+  }
 
   test('should integrate with Vitest browser mode and generate coverage', async ({ page }) => {
     // Create a minimal project structure

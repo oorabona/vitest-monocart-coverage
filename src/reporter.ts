@@ -1,5 +1,5 @@
 // Dynamic import for Node.js fs module to avoid bundling issues
-import type { CoverageReport } from 'monocart-coverage-reports'
+import type { CoverageReport, CoverageReportOptions } from 'monocart-coverage-reports'
 import MCR from 'monocart-coverage-reports'
 import type { Logger } from './logger.js'
 import { loggerFactory } from './logger.js'
@@ -9,15 +9,20 @@ export class MonocartReporter {
   public readonly config: RequiredMonocartCoverageOptions
   private logger: Logger
   private mcr: CoverageReport | null = null
-  private coverageDataCollection: any[] = []
 
-  private constructor(config: RequiredMonocartCoverageOptions) {
+  private constructor(
+    config: RequiredMonocartCoverageOptions,
+    private readonly reportOptions: Pick<CoverageReportOptions, 'clean' | 'sourcePath'>,
+  ) {
     this.config = config
     this.logger = loggerFactory.getModuleLogger(import.meta.url)
   }
 
-  static async create(config: RequiredMonocartCoverageOptions): Promise<MonocartReporter> {
-    return new MonocartReporter(config)
+  static async create(
+    config: RequiredMonocartCoverageOptions,
+    reportOptions: Pick<CoverageReportOptions, 'clean' | 'sourcePath'> = {},
+  ): Promise<MonocartReporter> {
+    return new MonocartReporter(config, reportOptions)
   }
 
   async clean(): Promise<void> {
@@ -48,6 +53,7 @@ export class MonocartReporter {
         logging: this.config.logging,
         css: this.config.css,
         onEnd: this.config.onEnd,
+        ...this.reportOptions,
       }
 
       this.mcr = MCR(config)
@@ -69,9 +75,6 @@ export class MonocartReporter {
       ...entry,
       functions: Array.isArray(entry.functions) ? entry.functions : [],
     }))
-
-    // Like vitest-monocart-coverage: collect coverage data
-    this.coverageDataCollection.push(...normalizedData)
 
     // Initialize MCR if not done yet
     await this.initializeMCR()

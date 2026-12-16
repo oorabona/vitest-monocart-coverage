@@ -1,6 +1,5 @@
 // import path from 'node:path'
 import type { ViteUserConfig } from 'vitest/config'
-import { loggerFactory } from './logger.js'
 import type {
   MonocartBrowserCoverageOptions,
   MonocartCoverageOptions,
@@ -26,10 +25,8 @@ const MINIMAL_BROWSER_DEFAULTS = {
   outputDir: './coverage-browser',
   reports: ['console-details', 'html'],
   logging: 'info',
-  css: false, // Disabled by default, must be explicitly enabled
+  css: false,
 } as const
-
-const logger = loggerFactory.getModuleLogger(import.meta.url)
 
 /**
  * Helper function to preserve Vitest coverage options
@@ -41,6 +38,7 @@ function preserveVitestOptions(vitestDefaults?: any) {
 
   return {
     ...(vitestDefaults.extension && { extension: vitestDefaults.extension }),
+    ...(vitestDefaults.reportsDirectory && { reportsDirectory: vitestDefaults.reportsDirectory }),
     ...(vitestDefaults.all !== undefined && { all: vitestDefaults.all }),
     ...(vitestDefaults.cleanOnRerun !== undefined && {
       cleanOnRerun: vitestDefaults.cleanOnRerun,
@@ -119,11 +117,6 @@ function createBrowserCoverageConfig(
   vitestDefaults: Partial<ResolvedMonocartBrowserCoverageOptions>,
 ): ResolvedMonocartBrowserCoverageOptions {
   const customProviderModule = '@oorabona/vitest-monocart-coverage/browser'
-
-  // CSS configuration is passed directly through customOptions
-  // No need for temporary file - it's handled by the browser module directly
-  const cssEnabled = customOptions.css ?? MINIMAL_BROWSER_DEFAULTS.css
-  logger.info(`[monocart] Browser CSS coverage: ${cssEnabled ? 'enabled' : 'disabled'}`)
 
   const baseConfig = {
     // Required provider configuration
@@ -298,7 +291,7 @@ export function createMonocartConfig(
  * Helper function to configure Vitest with Monocart browser coverage provider
  *
  * This is specifically designed for browser environments using Chrome DevTools Protocol.
- * It provides optimized defaults for browser testing and supports CSS coverage collection.
+ * It provides defaults for running the browser coverage provider.
  *
  * @param config - Base Vitest configuration
  * @param options - Monocart browser provider configuration options
@@ -319,7 +312,6 @@ export function createMonocartConfig(
  *     }
  *   }),
  *   {
- *     css: true, // Enable CSS coverage
  *     outputDir: './coverage-browser',
  *     reports: ['html', 'console-details']
  *   }

@@ -1,10 +1,11 @@
+import { posix, win32 } from 'node:path'
 import type { CoverageMap } from 'istanbul-lib-coverage'
 import libCoverage from 'istanbul-lib-coverage'
 import type { ProxifiedModule } from 'magicast'
 import { parseModule } from 'magicast'
 import type { AfterSuiteRunMeta } from 'vitest'
-import { BaseCoverageProvider } from 'vitest/coverage'
 import type { CoverageProvider, ReportContext, Vitest } from 'vitest/node'
+import { BaseCoverageProvider } from 'vitest/node'
 import { resolveMonocartConfig } from './config.js'
 import { loggerFactory } from './logger.js'
 import { MonocartReporter } from './reporter.js'
@@ -29,7 +30,7 @@ import type {
  *
  * The provider works by:
  * 1. Using CDP to collect V8 coverage data in browser environment
- * 2. Supporting both JavaScript and CSS coverage collection
+ * 2. Processing JavaScript coverage collected in Chromium
  * 3. Filtering and processing browser-specific file paths
  * 4. Passing enriched data to Monocart for processing and report generation
  */
@@ -59,7 +60,15 @@ export class MonocartBrowserProvider extends BaseCoverageProvider implements Cov
 
     const resolvedConfig = await resolveMonocartConfig(customOptions, ctx)
     // Logger level is already set by resolveMonocartConfig via loggerFactory.setLevel()
-    this.reporter = await MonocartReporter.create(resolvedConfig)
+    this.reporter = await MonocartReporter.create(resolvedConfig, {
+      sourcePath(sourcePath, { distFile, url }) {
+        // Resolve Vite's inline source-map paths from the served script's directory.
+        if (distFile && typeof url === 'string' && !win32.isAbsolute(url) && !URL.canParse(url)) {
+          return posix.join(posix.dirname(distFile), url)
+        }
+        return sourcePath
+      },
+    })
 
     this.logger.debug('[browser-provider] Provider initialized successfully')
 

@@ -23,7 +23,7 @@ export interface MonocartCoverageOptions {
   cleanCache?: boolean
   /** Logging level for coverage processing */
   logging?: 'debug' | 'info' | 'warn' | 'error'
-  /** Enable CSS coverage collection (requires supported environment) */
+  /** Reserved for CSS rule coverage. */
   css?: boolean
   /** Callback executed after coverage generation */
   onEnd?: (coverageResults: unknown) => void | Promise<void>
@@ -50,7 +50,7 @@ export interface MonocartBrowserCoverageOptions {
   cleanCache?: boolean
   /** Logging level for coverage processing */
   logging?: 'debug' | 'info' | 'warn' | 'error'
-  /** Enable CSS coverage collection via CDP (browser-specific) */
+  /** Reserved for CSS rule coverage. */
   css?: boolean
   /** Callback executed after coverage generation */
   onEnd?: (coverageResults: unknown) => void | Promise<void>

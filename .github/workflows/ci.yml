@@ -19,7 +19,8 @@ concurrency:
 
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    # Playwright 1.55 can install Chromium system dependencies on Ubuntu 24.04.
+    runs-on: ubuntu-24.04
     name: Validate (Lint, Test)
     permissions:
       contents: read
@@ -37,6 +38,8 @@ jobs:
       # - run: pnpm run typecheck:tests
       - run: pnpm run test:coverage
       - run: pnpm run test:coverage:self:prod
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm run test:integration --grep 'reports original TypeScript lines and branches'
       - name: Upload V8 coverage to codecov
         uses: codecov/codecov-action@v5
         with:
@@ -52,10 +55,41 @@ jobs:
           fail_ci_if_error: true
           use_oidc: true
 
+  validate-vitest-5:
+    runs-on: ubuntu-24.04
+    name: Validate packed coverage on Vitest 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Install the packed provider and aligned Vitest packages
+        env:
+          VITEST_VERSION: '5.1.2'
+        run: |
+          consumer="$RUNNER_TEMP/monocart-vitest-5"
+          mkdir -p "$consumer"
+          printf '%s\n' '{"private":true,"type":"module"}' > "$consumer/package.json"
+          pnpm pack --pack-destination "$consumer"
+          pnpm --dir "$consumer" add --save-exact --ignore-scripts --config.minimum-release-age=20160 \
+            "$consumer"/oorabona-vitest-monocart-coverage-*.tgz \
+            "vitest@$VITEST_VERSION" \
+            "@vitest/coverage-v8@$VITEST_VERSION" \
+            "@vitest/browser@$VITEST_VERSION" \
+            "@vitest/browser-playwright@$VITEST_VERSION" \
+            @opentelemetry/api@1.9.0 playwright@1.55.0 vite@7.1.5
+          printf 'MONOCART_TEST_CONSUMER=%s\n' "$consumer" >> "$GITHUB_ENV"
+      - run: pnpm run test:integration --grep 'reports original TypeScript lines and branches'
+
   build:
     runs-on: ubuntu-latest
     name: Build
-    needs: [validate]
+    needs: [validate, validate-vitest-5]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
