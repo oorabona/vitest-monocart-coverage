@@ -12,16 +12,98 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      verify_dependency_checks:
+        description: Run the dependency age and CodeQL checks against main
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  dependency-codeql:
+    if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.user.id == 49699333 &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       startsWith(github.head_ref, 'dependabot/npm_and_yarn/monocart-compatible-')) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.verify_dependency_checks)
+    name: Dependency CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, javascript-typescript]
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        id: analysis
+        with:
+          output: ${{ runner.temp }}/dependency-codeql
+          upload: never
+      - name: Require a complete scan without high or critical findings
+        env:
+          SARIF_DIRECTORY: ${{ steps.analysis.outputs.sarif-output }}
+          POLICY_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: |
+          git show "$POLICY_SHA:.github/scripts/dependency-codeql.mjs" > "$RUNNER_TEMP/dependency-codeql.mjs"
+          node "$RUNNER_TEMP/dependency-codeql.mjs" "$SARIF_DIRECTORY"
+
+  dependency-age:
+    runs-on: ubuntu-latest
+    name: Dependency Age
+    env:
+      CHECK_DEPENDENCY_AGE: >-
+        ${{ (github.event_name == 'pull_request' && github.event.pull_request.user.id == 49699333 &&
+             github.event.pull_request.head.repo.full_name == github.repository &&
+             startsWith(github.head_ref, 'dependabot/npm_and_yarn/monocart-compatible-')) ||
+            (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.verify_dependency_checks) }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.CHECK_DEPENDENCY_AGE == 'true'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: env.CHECK_DEPENDENCY_AGE == 'true'
+        with:
+          node-version: '24'
+      - name: Verify the locked release dependencies
+        if: env.CHECK_DEPENDENCY_AGE == 'true'
+        env:
+          POLICY_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: |
+          git show "$POLICY_SHA:.github/scripts/release-dependencies.mjs" > "$RUNNER_TEMP/release-dependencies.mjs"
+          node "$RUNNER_TEMP/release-dependencies.mjs" "$POLICY_SHA" "$GITHUB_SHA"
+      - name: Verify the frozen lockfile without installing dependencies
+        if: env.CHECK_DEPENDENCY_AGE == 'true'
+        run: |
+          overrides=$(jq -c '.pnpm.overrides // {}' package.json)
+          corepack pnpm@12.26.0 --pm-on-fail=ignore --config.overrides="$overrides" install \
+            --frozen-lockfile --lockfile-only --ignore-scripts --config.minimum-release-age=20160
+      - name: Skip the automated dependency policy for other changes
+        if: env.CHECK_DEPENDENCY_AGE != 'true'
+        run: echo 'The automated dependency age check applies to the compatible npm update group.'
+
   validate:
     # Playwright 1.55 can install Chromium system dependencies on Ubuntu 24.04.
     runs-on: ubuntu-24.04
     name: Validate (Lint, Test)
+    needs: dependency-age
     permissions:
       contents: read
       id-token: write   # required for codecov OIDC tokenless
@@ -34,8 +116,13 @@ jobs:
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
-      - run: node --test .github/scripts/release-target.test.mjs
-      - run: node --test .github/scripts/release-artifact.test.mjs
+      - name: Test release and dependency workflows
+        run: >-
+          node --test
+          .github/scripts/release-target.test.mjs
+          .github/scripts/release-artifact.test.mjs
+          .github/scripts/dependabot-merge.test.mjs
+          .github/scripts/dependency-codeql.test.mjs
       - run: pnpm run typecheck
       # - run: pnpm run typecheck:tests
       - run: pnpm run test:coverage
@@ -60,6 +147,7 @@ jobs:
   validate-vitest-5:
     runs-on: ubuntu-24.04
     name: Validate packed coverage on Vitest 5
+    needs: dependency-age
     steps:
       - uses: actions/checkout@v4
         with:
@@ -94,8 +182,14 @@ jobs:
   build:
     runs-on: ubuntu-latest
     name: Build
-    needs: [validate, validate-vitest-5]
+    needs: [validate, validate-vitest-5, dependency-codeql]
+    if: ${{ !cancelled() }}
     steps:
+      - name: Require successful validation
+        if: >-
+          needs.validate.result != 'success' || needs.validate-vitest-5.result != 'success' ||
+          (needs.dependency-codeql.result != 'success' && needs.dependency-codeql.result != 'skipped')
+        run: exit 1
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4

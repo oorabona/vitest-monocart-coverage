@@ -14,6 +14,10 @@ updates:
         applies-to: version-updates
         patterns:
           - "*"
+        exclude-patterns:
+          - "@oorabona/release-it-preset"
+          - release-it
+          - magicast
         update-types:
           - minor
           - patch
