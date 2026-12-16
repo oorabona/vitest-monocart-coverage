@@ -2,8 +2,8 @@ name: CI
 # Main CI workflow for validation and build on push/PR.
 # For publishing releases, see:
 # - publish.yml: Standard releases to npm via OIDC
-# - retry-publish.yml: Republish existing versions to npm/GitHub
-# - hotfix.yml: Create urgent patch releases
+# - retry-publish.yml: Repair GitHub releases for existing tags
+# - hotfix.yml: Prepare urgent version patches
 permissions:
   contents: read
 

@@ -42,12 +42,14 @@ jobs:
           PRERELEASE: ${{ steps.target.outputs.prerelease }}
           HAS_NOTES: ${{ steps.target.outputs.hasNotes }}
         run: |
-          args=(--title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes.md")
-          if [[ "$PRERELEASE" == true ]]; then args+=(--prerelease); fi
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+          if draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft); then
+            args=(--draft=false --prerelease="$PRERELEASE")
+            if [[ "$draft" == true ]]; then args+=(--latest=false); fi
             if [[ "$HAS_NOTES" == true ]]; then
-              gh release edit "$RELEASE_TAG" "${args[@]}"
+              args+=(--notes-file "$RUNNER_TEMP/release-notes.md")
             fi
+            gh release edit "$RELEASE_TAG" "${args[@]}"
           else
-            gh release create "$RELEASE_TAG" --verify-tag "${args[@]}"
+            gh release create "$RELEASE_TAG" --verify-tag --latest=false --prerelease="$PRERELEASE" \
+              --title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes.md"
           fi

@@ -69,10 +69,9 @@ jobs:
           git tag -f -a "$RELEASE_TAG" "$RELEASE_SHA" -m "Release $RELEASE_TAG: $REASON"
           ref="refs/tags/$RELEASE_TAG"
           git push --force-with-lease="$ref:$OLD_OBJECT" origin "$ref:$ref"
-          args=(--title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes.md")
-          if [[ "$PRERELEASE" == true ]]; then args+=(--prerelease); fi
+          args=(--title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes.md" --prerelease="$PRERELEASE")
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release edit "$RELEASE_TAG" "${args[@]}"
           else
-            gh release create "$RELEASE_TAG" --verify-tag "${args[@]}"
+            gh release create "$RELEASE_TAG" --verify-tag --latest=false "${args[@]}"
           fi

@@ -112,6 +112,10 @@ jobs:
           RELEASE_TAG: ${{ needs.pack.outputs.tag }}
           RELEASE_SHA: ${{ needs.pack.outputs.sha }}
         run: |
+          if [[ "$GITHUB_RUN_ATTEMPT" != 1 ]]; then
+            echo 'Dispatch Publish again to recheck the package, version and npm channels.' >&2
+            exit 1
+          fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git tag -a "$RELEASE_TAG" "$RELEASE_SHA" -m "Release $RELEASE_TAG"
@@ -129,6 +133,13 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - name: Require a fresh release dispatch
+        id: fresh-dispatch
+        run: |
+          if [[ "$GITHUB_RUN_ATTEMPT" != 1 ]]; then
+            echo 'Dispatch Publish again to recheck the package, version and npm channels.' >&2
+            exit 1
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -170,7 +181,7 @@ jobs:
           RELEASE_PROVENANCE: ${{ needs.pack.outputs.provenance }}
         run: |
           npm publish "$RUNNER_TEMP/package/release-package/release.tgz" --ignore-scripts --access public \
-            --registry=https://registry.npmjs.org/ --tag "$NPM_DIST_TAG" --provenance="$RELEASE_PROVENANCE"
+            --registry=https://registry.npmjs.org/ --tag="$NPM_DIST_TAG" --provenance="$RELEASE_PROVENANCE"
 
   github-release:
     if: github.ref == 'refs/heads/main' && !inputs.dry_run
@@ -190,13 +201,20 @@ jobs:
           RELEASE_TAG: ${{ needs.pack.outputs.tag }}
           RELEASE_SHA: ${{ needs.pack.outputs.sha }}
           PRERELEASE: ${{ needs.pack.outputs.prerelease }}
+          OPERATION: ${{ inputs.operation }}
         run: |
+          if [[ "$GITHUB_RUN_ATTEMPT" != 1 ]]; then
+            echo 'Dispatch Repair GitHub Release to recover published metadata.' >&2
+            exit 1
+          fi
           resolved=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)
           [[ "$resolved" == "$RELEASE_SHA" ]]
-          args=(--title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/package/release-notes.md")
-          if [[ "$PRERELEASE" == true ]]; then args+=(--prerelease); fi
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release edit "$RELEASE_TAG" --draft=false "${args[@]}"
+          if draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft); then
+            args=(--draft=false --prerelease="$PRERELEASE")
+            if [[ "$draft" == true && "$OPERATION" == retry ]]; then args+=(--latest=false); fi
+            gh release edit "$RELEASE_TAG" "${args[@]}"
           else
+            args=(--title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/package/release-notes.md" --prerelease="$PRERELEASE")
+            if [[ "$OPERATION" == retry ]]; then args+=(--latest=false); fi
             gh release create "$RELEASE_TAG" --verify-tag "${args[@]}"
           fi

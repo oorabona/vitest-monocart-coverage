@@ -143,4 +143,19 @@ test('prepares the requested version and a reversible patch without creating com
     assert.deepEqual(readdirSync(artifacts), [])
     assert.equal(gitState(), originalRefs)
   })
+
+  await t.test('refuses a target tag visible only on the clone origin', () => {
+    assert.ok(git('ls-remote', '--refs', 'origin', 'refs/tags/v3.0.1'))
+    git('update-ref', '-d', 'refs/tags/v3.0.1')
+    const remoteOnlyRefs = gitState()
+    const artifacts = join(tmp, 'remote-target-tag')
+    mkdirSync(artifacts)
+    const run = spawnSync(process.execPath, [script, 'patch', '', artifacts], {
+      cwd: repo, env, encoding: 'utf8',
+    })
+    assert.equal(run.status, 1)
+    assert.match(run.stderr, /target tag v3\.0\.1 already exists on origin/)
+    assert.deepEqual(readdirSync(artifacts), [])
+    assert.equal(gitState(), remoteOnlyRefs)
+  })
 })

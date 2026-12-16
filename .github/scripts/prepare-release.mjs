@@ -56,6 +56,11 @@ function prepare() {
   const targetTag = spawnSync('git', ['show-ref', '--verify', '--quiet', `refs/tags/v${version}`])
   if (targetTag.status === 0) throw new Error(`The target tag v${version} already exists.`)
   if (targetTag.status !== 1) throw new Error('Unable to verify that the target tag is available.')
+  if (git('remote').split('\n').includes('origin')) {
+    const remoteTag = spawnSync('git', ['ls-remote', '--exit-code', '--refs', 'origin', `refs/tags/v${version}`])
+    if (remoteTag.status === 0) throw new Error(`The target tag v${version} already exists on origin.`)
+    if (remoteTag.status !== 2) throw new Error('Unable to verify that the target tag is available on origin.')
+  }
 
   const lines = readFileSync('CHANGELOG.md', 'utf8').split('\n')
   const headings = versionHeadings(lines)

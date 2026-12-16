@@ -17,12 +17,13 @@ export function versionInfo(version) {
   if (prerelease?.split('.').some((part) => /^0\d+$/.test(part))) throw new Error('Invalid numeric prerelease identifier.')
   const identifier = prerelease?.split('.')[0]
   const namedChannel = typeof identifier === 'string' &&
+    /^[0-9A-Za-z]/.test(identifier) &&
     identifier.toLowerCase() !== 'latest' && !semver.validRange(identifier)
   const distTag = !prerelease ? 'latest' : namedChannel ? identifier : 'next'
   return { version, tag: `v${version}`, prerelease: Boolean(prerelease), distTag }
 }
 
-export async function planRelease({ mode, ref, sha, workflowSha, requestedTag, repository, git, api, isPublished, latestVersion }) {
+export async function planRelease({ mode, ref, sha, workflowSha, requestedTag, repository, git, api, isPublished, distTags }) {
   if (ref !== 'refs/heads/main') throw new Error('Dispatch this workflow from main.')
   if (!['new', 'retry', 'github-only', 'exceptional'].includes(mode)) throw new Error('Invalid release operation.')
   if (mode !== 'new') {
@@ -76,11 +77,14 @@ export async function planRelease({ mode, ref, sha, workflowSha, requestedTag, r
   if ((mode === 'new' || mode === 'retry') && await isPublished(plan.version)) {
     throw new Error('This package version is already on npm. Use GitHub-only recovery if needed.')
   }
-  if ((mode === 'new' || mode === 'retry') && !plan.prerelease) {
-    const latest = await latestVersion()
-    if (latest && semver.lt(plan.version, latest)) {
-      if (mode === 'new') throw new Error('The release version is older than npm latest.')
-      plan.distTag = 'recovered'
+  if (mode === 'new' || mode === 'retry') {
+    const tags = await distTags()
+    const current = Object.hasOwn(tags, plan.distTag) ? tags[plan.distTag] : undefined
+    if (current && semver.lt(plan.version, current)) {
+      if (mode === 'new') throw new Error(`The release version is older than npm ${plan.distTag}.`)
+      plan.distTag = tags.recovered && semver.lt(plan.version, tags.recovered)
+        ? `recovered-v${plan.version}`
+        : 'recovered'
     }
   }
   return { ...plan, sha, existingObject, provenance: sha === workflowSha }
@@ -99,20 +103,24 @@ export function releaseNotes(changelog, version) {
       }
     } else if (marker && (marker[1][0] === '~' || !marker[2].includes('`'))) {
       fence = marker[1]
-    } else if (/^##\s/.test(line)) {
+    } else if (/^ {0,3}##[ \t]+/.test(line)) {
       headings.push(index)
     } else if (/^ {0,3}\[[^\]]+\]:\s+\S/.test(line)) {
       definitions.push(index)
     }
   }
-  const start = headings.findIndex((index) =>
-    lines[index].startsWith(`## [${version}]`) || lines[index].startsWith(`## [v${version}]`),
-  )
+  const start = headings.findIndex((index) => {
+    const heading = lines[index].trimStart().slice(2).trimStart()
+    return heading.startsWith(`[${version}]`) || heading.startsWith(`[v${version}]`)
+  })
   if (start === -1) return ''
   const end = headings[start + 1] ?? lines.length
   const body = lines.slice(headings[start] + 1, end).join('\n').trim()
   if (!body) return ''
-  const linkedDefinitions = definitions.filter((index) => index >= end && body.includes(lines[index].trim().split(']:')[0] + ']'))
+  const linkedDefinitions = definitions.filter((index) =>
+    (index < headings[start] || index >= end) &&
+    body.toLowerCase().includes(lines[index].trim().split(']:')[0].toLowerCase() + ']'),
+  )
   return [body, ...linkedDefinitions.map((index) => lines[index])].join('\n\n')
 }
 
@@ -140,14 +148,16 @@ async function isPublished(version) {
   return true
 }
 
-async function latestVersion() {
+async function distTags() {
   const response = await fetch(`https://registry.npmjs.org/-/package/${encodeURIComponent(packageName)}/dist-tags`, {
     signal: AbortSignal.timeout(30_000),
   })
   if (!response.ok) throw new Error(`The npm registry returned HTTP ${response.status} for dist-tags`)
   const tags = await response.json()
-  if (tags.latest !== undefined && !semver.valid(tags.latest)) throw new Error('Unrecognized npm latest version.')
-  return tags.latest
+  if (!tags || typeof tags !== 'object' || Array.isArray(tags) || Object.values(tags).some((version) => !semver.valid(version))) {
+    throw new Error('Unrecognized npm dist-tags.')
+  }
+  return tags
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -162,7 +172,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     git,
     api: githubApi,
     isPublished,
-    latestVersion,
+    distTags,
   })
   const changelog = execFileSync('git', ['ls-tree', '--name-only', plan.sha, '--', 'CHANGELOG.md'], { encoding: 'utf8' }).trim()
   const notes = changelog ? releaseNotes(git('show', `${plan.sha}:CHANGELOG.md`), plan.version) : ''

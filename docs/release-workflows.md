@@ -47,12 +47,15 @@ untouched.
 - If npm publication failed after the tag was created, run **Publish** with
   `retry` and supply the existing tag. The tag must resolve to a commit on
   `main` with successful CI for that exact SHA. A retry leaves the tag and
-  the branch unchanged. A retry of an older stable version uses `recovered`
-  to preserve `latest`. If an old tag has no recorded exact CI, npm retry is
-  unavailable for that tag.
+  the branch unchanged. An older version uses `recovered` to preserve its
+  normal npm channel. If that recovery channel already points to a newer
+  version, the retry uses `recovered-v<version>`. Start a new dispatch so the
+  package and channel are rechecked. If an old tag has no recorded exact CI,
+  npm retry is unavailable for that tag.
 - If only the GitHub release needs repair, run **Repair GitHub Release** with
-  the existing tag. It can repair historical GitHub releases and does not
-  request npm credentials or alter a tag.
+  the existing tag. It makes a draft public and restores notes when the tag's
+  changelog contains them. Historical repair keeps the existing GitHub Latest
+  designation and uses only GitHub permissions.
 
 ## Exceptional tag movement
 

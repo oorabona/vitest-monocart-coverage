@@ -14,6 +14,16 @@ const { parseYAML } = configRequire('confbox/yaml')
 const workflow = parseYAML(readFileSync('.github/workflows/publish.yml', 'utf8'))
 const verifyArtifact = workflow.jobs.npm.steps.find((step) => step.id === 'verify-artifact').run
 
+test('the npm job requires a fresh dispatch to recheck the selected channel', () => {
+  const guard = workflow.jobs.npm.steps.find((step) => step.id === 'fresh-dispatch').run
+  for (const [attempt, expected] of [['1', 0], ['2', 1]]) {
+    const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', guard], {
+      env: { ...process.env, GITHUB_RUN_ATTEMPT: attempt }, encoding: 'utf8',
+    })
+    assert.equal(result.status, expected, result.stderr)
+  }
+})
+
 test('the real npm job verifies an archive before publication', async (t) => {
   const tmp = mkdtempSync(join(tmpdir(), 'monocart-release-artifact-'))
   t.after(() => rmSync(tmp, { recursive: true, force: true }))
