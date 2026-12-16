@@ -18,6 +18,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  dependency-codeql:
+    if: >-
+      github.event_name == 'pull_request' && github.event.pull_request.user.id == 49699333 &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.head_ref, 'dependabot/npm_and_yarn/monocart-compatible-')
+    name: Dependency CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, javascript-typescript]
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        id: analysis
+        with:
+          output: ${{ runner.temp }}/dependency-codeql
+          upload: never
+      - name: Require a complete scan without high or critical findings
+        env:
+          SARIF_DIRECTORY: ${{ steps.analysis.outputs.sarif-output }}
+        run: node .github/scripts/dependency-codeql.mjs "$SARIF_DIRECTORY"
+
   dependency-age:
     runs-on: ubuntu-latest
     name: Dependency Age
@@ -60,6 +94,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
       - run: node --test .github/scripts/dependabot-merge.test.mjs
+      - run: node --test .github/scripts/dependency-codeql.test.mjs
       - run: pnpm run typecheck
       # - run: pnpm run typecheck:tests
       - run: pnpm run test:coverage

@@ -4,7 +4,6 @@ const botId = 49699333
 const botLogin = 'dependabot[bot]'
 const branchPrefix = 'dependabot/npm_and_yarn/monocart-compatible-'
 const actionsApp = 15368
-const codeqlApp = 57789
 const requiredJobs = [
   'Build',
   'Dependency Age',
@@ -65,14 +64,18 @@ export function allowedDependencyFiles(files) {
 }
 
 export function passedChecks(checks, statuses, sha) {
-  const required = [...requiredJobs.map((name) => [name, actionsApp]), ['CodeQL', codeqlApp]]
+  const required = [
+    ...requiredJobs,
+    'Dependency CodeQL (actions)',
+    'Dependency CodeQL (javascript-typescript)',
+  ]
   const acceptable = new Set(['success', 'skipped', 'neutral'])
   return (
     checks.every((check) => check.head_sha === sha && acceptable.has(check.conclusion)) &&
-    required.every(([name, appId]) =>
+    required.every((name) =>
       checks.some(
         (check) =>
-          check.name === name && check.app?.id === appId && check.conclusion === 'success',
+          check.name === name && check.app?.id === actionsApp && check.conclusion === 'success',
       ),
     ) &&
     statuses.every((status) => status.state === 'success')

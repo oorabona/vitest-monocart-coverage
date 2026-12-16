@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { verifySarif } from './dependency-codeql.mjs'
+
+function report(score) {
+  return {
+    runs: [{
+      tool: { driver: { name: 'CodeQL', rules: [{ id: 'check', properties: { 'security-severity': score } }] } },
+      results: [{ ruleId: 'check', level: 'warning' }],
+    }],
+  }
+}
+
+test('requires a valid CodeQL run and rejects absent rule metadata', () => {
+  assert.throws(() => verifySarif({ runs: [] }), /no analysis runs/)
+  assert.throws(() => verifySarif({ runs: [{ tool: { driver: { name: 'Another tool' } } }] }), /did not complete/)
+  const invalid = report('9')
+  invalid.runs[0].results[0].ruleId = 'unknown'
+  assert.throws(() => verifySarif(invalid), /missing its rule metadata/)
+})
+
+test('blocks invalid severity and high or critical findings', () => {
+  assert.doesNotThrow(() => verifySarif(report('4.0')))
+  for (const severity of ['unknown', '7.0', '9.5']) {
+    assert.throws(() => verifySarif(report(severity)), /high-severity finding/)
+  }
+})

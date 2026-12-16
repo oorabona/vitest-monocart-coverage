@@ -53,8 +53,11 @@ const comparison = {
 }
 const checks = [
   ...contexts.map((name) => ({ name, app: { id: 15368 } })),
-  { name: 'CodeQL', app: { id: 57789 } },
-].map((check) => ({ ...check, head_sha: sha, conclusion: 'success' }))
+  { name: 'Dependency CodeQL (actions)', app: { id: 15368 } },
+  { name: 'Dependency CodeQL (javascript-typescript)', app: { id: 15368 } },
+].map((check) => ({ ...check, head_sha: sha, conclusion: 'success' })).concat({
+  name: 'CodeQL', app: { id: 57789 }, head_sha: sha, conclusion: 'neutral',
+})
 
 function fixture() {
   const entries = new Map([
@@ -138,7 +141,7 @@ test('never merges on a changed head, untested base, or incomplete or unsuccessf
   const checkPath = `/commits/${sha}/check-runs?filter=latest`
   const withoutAge = checks.filter((check) => check.name !== 'Dependency Age')
   const neutralCodeQL = checks.map((check) =>
-    check.name === 'CodeQL' ? { ...check, conclusion: 'neutral' } : check,
+    check.name === 'Dependency CodeQL (actions)' ? { ...check, conclusion: 'neutral' } : check,
   )
   const agePending = checks.map((check) =>
     check.name === 'Dependency Age' ? { ...check, conclusion: null } : check,
