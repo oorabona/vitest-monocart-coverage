@@ -19,7 +19,8 @@ concurrency:
 
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    # Playwright 1.55 can install Chromium system dependencies on Ubuntu 24.04.
+    runs-on: ubuntu-24.04
     name: Validate (Lint, Test)
     permissions:
       contents: read
