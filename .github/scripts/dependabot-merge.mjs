@@ -12,7 +12,6 @@ const requiredJobs = [
 ]
 const allowedFiles = new Set(['package.json', 'pnpm-lock.yaml'])
 const botSignoff = 'Signed-off-by: dependabot[bot] <support@github.com>'
-const releaseTool = /(?:@oorabona\/release-it-preset|\brelease-it|\bmagicast)(?:[\s'":@(/]|$)/
 const shaPattern = /^[a-f0-9]{40}$/
 
 export function eligiblePull(pull, repository) {
@@ -57,8 +56,7 @@ export function allowedDependencyFiles(files) {
       (file) =>
         allowedFiles.has(file.filename) &&
         file.status === 'modified' &&
-        typeof file.patch === 'string' &&
-        !file.patch.split('\n').some((line) => /^[+-]/.test(line) && releaseTool.test(line)),
+        typeof file.patch === 'string',
     )
   )
 }

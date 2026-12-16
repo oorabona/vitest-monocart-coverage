@@ -69,17 +69,26 @@ jobs:
     env:
       CHECK_DEPENDENCY_AGE: >-
         ${{ (github.event_name == 'pull_request' && github.event.pull_request.user.id == 49699333 &&
+             github.event.pull_request.head.repo.full_name == github.repository &&
              startsWith(github.head_ref, 'dependabot/npm_and_yarn/monocart-compatible-')) ||
             (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.verify_dependency_checks) }}
     steps:
       - uses: actions/checkout@v4
         if: env.CHECK_DEPENDENCY_AGE == 'true'
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
         if: env.CHECK_DEPENDENCY_AGE == 'true'
         with:
           node-version: '24'
+      - name: Verify the locked release dependencies
+        if: env.CHECK_DEPENDENCY_AGE == 'true'
+        env:
+          POLICY_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: |
+          git show "$POLICY_SHA:.github/scripts/release-dependencies.mjs" > "$RUNNER_TEMP/release-dependencies.mjs"
+          node "$RUNNER_TEMP/release-dependencies.mjs" "$POLICY_SHA" "$GITHUB_SHA"
       - name: Verify the frozen lockfile without installing dependencies
         if: env.CHECK_DEPENDENCY_AGE == 'true'
         run: |

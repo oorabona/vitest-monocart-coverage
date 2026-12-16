@@ -9,8 +9,9 @@ import { verifySarif } from './dependency-codeql.mjs'
 
 function report(score) {
   return {
+    version: '2.1.0',
     runs: [{
-      tool: { driver: { name: 'CodeQL', rules: [{ id: 'check', properties: { 'security-severity': score } }] } },
+      tool: { driver: { name: 'CodeQL', rules: [{ id: 'check', properties: { tags: ['security'], 'security-severity': score } }] } },
       results: [{ ruleId: 'check', level: 'warning' }],
     }],
   }
@@ -18,15 +19,23 @@ function report(score) {
 
 test('requires a valid CodeQL run and rejects absent rule metadata', () => {
   assert.throws(() => verifySarif({ runs: [] }), /no analysis runs/)
-  assert.throws(() => verifySarif({ runs: [{ tool: { driver: { name: 'Another tool' } } }] }), /did not complete/)
+  assert.throws(() => verifySarif({ ...report('4.0'), version: '2.0' }), /unsupported SARIF version/)
+  const wrongTool = report('4.0')
+  wrongTool.runs[0].tool.driver.name = 'Another tool'
+  assert.throws(() => verifySarif(wrongTool), /did not complete/)
   const invalid = report('9')
   invalid.runs[0].results[0].ruleId = 'unknown'
   assert.throws(() => verifySarif(invalid), /missing its rule metadata/)
 })
 
 test('blocks invalid severity and high or critical findings', () => {
-  assert.doesNotThrow(() => verifySarif(report('4.0')))
-  for (const severity of ['unknown', '4.0 unverified', null, '7.0', '9.5']) {
+  const medium = report('6.1')
+  medium.runs[0].results[0].level = 'error'
+  assert.doesNotThrow(() => verifySarif(medium))
+  const quality = report(undefined)
+  quality.runs[0].tool.driver.rules[0].properties.tags = ['maintainability']
+  assert.doesNotThrow(() => verifySarif(quality))
+  for (const severity of [undefined, 'unknown', '4.0 unverified', null, '0', '7.0', '9.5', '20.0']) {
     assert.throws(() => verifySarif(report(severity)), /high-severity finding/)
   }
 })
@@ -49,11 +58,14 @@ test('the CLI rejects missing or invalid reports and incomplete runs', (t) => {
   const reportPath = join(directory, 'analysis.sarif')
   const malformedResults = report('4.0')
   malformedResults.runs[0].results = null
+  const missingResults = report('4.0')
+  delete missingResults.runs[0].results
   const unsuccessful = report('4.0')
   unsuccessful.runs[0].invocations = [{ executionSuccessful: false }]
   for (const [contents, message] of [
     [null, 'did not produce a SARIF report'],
     ['not JSON', 'SyntaxError'],
+    [JSON.stringify(missingResults), 'invalid results'],
     [JSON.stringify(malformedResults), 'invalid results'],
     [JSON.stringify(unsuccessful), 'did not complete successfully'],
   ]) {
@@ -62,4 +74,7 @@ test('the CLI rejects missing or invalid reports and incomplete runs', (t) => {
     assert.equal(result.status, 1)
     assert.ok(result.stderr.includes(message))
   }
+  missingResults.runs[0].results = []
+  writeFileSync(reportPath, JSON.stringify(missingResults))
+  assert.equal(spawnSync(process.execPath, [script, directory], { encoding: 'utf8' }).status, 0)
 })

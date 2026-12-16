@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { verifiedDeployment } from '../../infra/github/verify-main.mjs'
 import { activeRules, allowedDependencyFiles, eligiblePull, reconcile } from './dependabot-merge.mjs'
+import { verifyReleaseDependencies } from './release-dependencies.mjs'
 
 const repository = 'oorabona/vitest-monocart-coverage'
 const base = '1'.repeat(40)
@@ -133,14 +134,53 @@ test('deployment verification requires the active rule and an explicitly empty b
   assert.equal(verifiedDeployment({ ...metadata, id: 8 }, rules), false)
 })
 
-test('defers workflow changes, uninspectable changes, and release dependencies', () => {
+test('defers workflow changes and uninspectable changes', () => {
   assert.equal(allowedDependencyFiles(files), true)
   assert.equal(allowedDependencyFiles([...files, { filename: '.github/workflows/publish.yml' }]), false)
   assert.equal(allowedDependencyFiles([{ ...files[0], patch: undefined }]), false)
-  assert.equal(
-    allowedDependencyFiles([{ ...files[0], patch: '+  release-it@20.2.0:' }]),
-    false,
-  )
+})
+
+test('allows peer suffix churn and defers changes to locked release dependencies', () => {
+  const oldKey = 'release-it@20.0.1(@types/node@24.3.1)'
+  const newKey = 'release-it@20.0.1(@types/node@24.4.0)'
+  const lock = {
+    lockfileVersion: '9.0',
+    importers: { '.': { devDependencies: {
+      'release-it': { specifier: '^20.0.1', version: '20.0.1(@types/node@24.3.1)' },
+      '@oorabona/release-it-preset': { specifier: '1.0.0-rc.2', version: '1.0.0-rc.2' },
+      magicast: { specifier: '^0.3.5', version: '0.3.5' },
+    } } },
+    packages: {
+      'release-it@20.0.1': { resolution: { integrity: 'release-tool' } },
+      '@oorabona/release-it-preset@1.0.0-rc.2': { resolution: { integrity: 'preset' } },
+      'magicast@0.3.5': { resolution: { integrity: 'magicast' } },
+      'git-url-parse@16.1.0': { resolution: { integrity: 'parser' } },
+      'git-url-parse@16.2.0': { resolution: { integrity: 'new-parser' } },
+    },
+    snapshots: {
+      [oldKey]: { dependencies: { 'git-url-parse': '16.1.0' } },
+      '@oorabona/release-it-preset@1.0.0-rc.2': { dependencies: { 'release-it': '20.0.1(@types/node@24.3.1)' } },
+      'magicast@0.3.5': {},
+      'git-url-parse@16.1.0': {},
+      'git-url-parse@16.2.0': {},
+    },
+  }
+  const after = structuredClone(lock)
+  after.importers['.'].devDependencies['release-it'].version = '20.0.1(@types/node@24.4.0)'
+  after.snapshots['@oorabona/release-it-preset@1.0.0-rc.2'].dependencies['release-it'] = '20.0.1(@types/node@24.4.0)'
+  after.snapshots[newKey] = after.snapshots[oldKey]
+  delete after.snapshots[oldKey]
+  assert.doesNotThrow(() => verifyReleaseDependencies(lock, after))
+
+  const changedEdge = structuredClone(after)
+  changedEdge.snapshots[newKey].dependencies['git-url-parse'] = '16.2.0'
+  assert.throws(() => verifyReleaseDependencies(lock, changedEdge), /git-url-parse changed/)
+  const changedIntegrity = structuredClone(after)
+  changedIntegrity.packages['git-url-parse@16.1.0'].resolution.integrity = 'other-parser'
+  assert.throws(() => verifyReleaseDependencies(lock, changedIntegrity), /git-url-parse changed/)
+  const changedRoot = structuredClone(after)
+  changedRoot.importers['.'].devDependencies.magicast.specifier = '^0.3.6'
+  assert.throws(() => verifyReleaseDependencies(lock, changedRoot), /requested release dependency magicast changed/)
 })
 
 test('merges with the checked SHA and preserves the verified author sign-off', async () => {
