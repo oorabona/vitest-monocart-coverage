@@ -71,6 +71,8 @@ jobs:
       - name: Build and pack the validated source
         id: package
         working-directory: release-source
+        env:
+          RELEASE_VERSION: ${{ steps.target.outputs.version }}
         run: |
           pnpm install --frozen-lockfile
           pnpm build
@@ -81,6 +83,9 @@ jobs:
           mv -- "$RUNNER_TEMP/release-package/$filename" "$archive"
           test -s "$archive"
           test -s "$RUNNER_TEMP/release-notes.md"
+          tar -xOf "$archive" package/package.json | jq -e --arg version "$RELEASE_VERSION" \
+            '.name == "@oorabona/vitest-monocart-coverage" and .version == $version and .private != true'
+          tar -tf "$archive" | grep -Fx 'package/dist/index.js' > /dev/null
           digest=$(sha256sum "$archive" | cut -d ' ' -f1)
           printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
@@ -174,6 +179,10 @@ jobs:
           RELEASE_TAG: ${{ needs.pack.outputs.tag }}
           PRERELEASE: ${{ needs.pack.outputs.prerelease }}
         run: |
-          args=(--verify-tag --title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/package/release-notes.md")
+          args=(--title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/package/release-notes.md")
           if [[ "$PRERELEASE" == true ]]; then args+=(--prerelease); fi
-          gh release create "$RELEASE_TAG" "${args[@]}"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" "${args[@]}"
+          else
+            gh release create "$RELEASE_TAG" --verify-tag "${args[@]}"
+          fi

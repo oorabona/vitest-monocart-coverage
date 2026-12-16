@@ -6,7 +6,7 @@ const repository = 'oorabona/vitest-monocart-coverage'
 const sha = '1'.repeat(40)
 const tagObject = '2'.repeat(40)
 const manifest = { name: '@oorabona/vitest-monocart-coverage', version: '4.0.1' }
-const ci = { head_sha: sha, head_branch: 'main', event: 'push', path: '.github/workflows/ci.yml', conclusion: 'success' }
+const ci = { id: 8, head_sha: sha, head_branch: 'main', event: 'push', path: '.github/workflows/ci.yml', conclusion: 'success' }
 
 function fixture(mode = 'new') {
   const gitResults = new Map([
@@ -29,6 +29,9 @@ function fixture(mode = 'new') {
       return gitResults.get(command)
     },
     api: async (route) => {
+      if (route === `/repos/${repository}/actions/runs/8/jobs?filter=latest&per_page=100`) {
+        return { jobs: [{ name: 'Build', conclusion: 'success' }] }
+      }
       assert.equal(route, `/repos/${repository}/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=${sha}`)
       return { workflow_runs: [ci] }
     },
@@ -49,6 +52,10 @@ test('admits a prepared version on main only with exact successful push CI', asy
   await assert.rejects(planRelease({ ...options, ref: 'refs/tags/v4.0.1' }), /from main/)
   await assert.rejects(planRelease({ ...options, sha: '123' }), /complete release commit/)
   await assert.rejects(planRelease({ ...options, api: async () => ({ workflow_runs: [{ ...ci, event: 'pull_request' }] }) }), /no successful main CI/)
+  await assert.rejects(planRelease({
+    ...options,
+    api: async (route) => route.includes('/jobs?') ? { jobs: [{ name: 'Build', conclusion: 'skipped' }] } : { workflow_runs: [ci] },
+  }), /did not build/)
   gitResults.set(`show ${sha}^:package.json`, JSON.stringify(manifest))
   await assert.rejects(planRelease(options), /introduces the release version/)
   gitResults.set('rev-list --first-parent origin/main', '3'.repeat(40))
@@ -69,6 +76,7 @@ test('existing lightweight and annotated tags never authorize a new tag', async 
 test('npm retry uses a tested tag commit and rejects an already published version', async () => {
   const { options, gitResults } = fixture('retry')
   assert.equal((await planRelease(options)).sha, sha)
+  await assert.rejects(planRelease({ ...options, sha: '3'.repeat(40) }), /does not point to the requested commit/)
   await assert.rejects(planRelease({ ...options, isPublished: async () => true }), /already on npm/)
   await assert.rejects(planRelease({ ...options, api: async () => ({ workflow_runs: [] }) }), /no successful main CI/)
   gitResults.delete('rev-parse --verify refs/tags/v4.0.1^{commit}')
@@ -87,5 +95,11 @@ test('prereleases select a non-latest npm tag and release notes are version-spec
   assert.equal(versionInfo('4.0.1-rc.0').distTag, 'rc')
   assert.equal(versionInfo('4.0.1-0').distTag, 'next')
   assert.equal(versionInfo('4.0.1-latest.0').distTag, 'next')
+  assert.equal(versionInfo('4.0.1-v1.0').distTag, 'next')
+  assert.equal(versionInfo('4.0.1-RC.0').distTag, 'RC')
   assert.equal(releaseNotes('## [4.0.1] - date\n\n- Fix\n\n## [4.0.0]\n\nOld', '4.0.1'), '- Fix')
+  assert.equal(
+    releaseNotes('## [4.0.1]\n\n```markdown\n## Example\n```\n\nStill in the notes.\n\n## [4.0.0]\n', '4.0.1'),
+    '```markdown\n## Example\n```\n\nStill in the notes.',
+  )
 })

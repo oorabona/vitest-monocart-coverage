@@ -61,6 +61,7 @@ jobs:
           RELEASE_TAG: ${{ steps.target.outputs.tag }}
           RELEASE_SHA: ${{ steps.target.outputs.sha }}
           OLD_OBJECT: ${{ steps.target.outputs.existingObject }}
+          PRERELEASE: ${{ steps.target.outputs.prerelease }}
           REASON: ${{ inputs.reason }}
         run: |
           git config user.name 'github-actions[bot]'
@@ -68,8 +69,10 @@ jobs:
           git tag -f -a "$RELEASE_TAG" "$RELEASE_SHA" -m "Release $RELEASE_TAG: $REASON"
           ref="refs/tags/$RELEASE_TAG"
           git push --force-with-lease="$ref:$OLD_OBJECT" origin "$ref:$ref"
+          args=(--title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes.md")
+          if [[ "$PRERELEASE" == true ]]; then args+=(--prerelease); fi
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release edit "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes.md"
+            gh release edit "$RELEASE_TAG" "${args[@]}"
           else
-            gh release create "$RELEASE_TAG" --verify-tag --title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes.md"
+            gh release create "$RELEASE_TAG" --verify-tag "${args[@]}"
           fi

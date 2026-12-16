@@ -13,7 +13,9 @@ export function versionInfo(version) {
   const prerelease = parsed[4]
   if (prerelease?.split('.').some((part) => /^0\d+$/.test(part))) throw new Error('Invalid numeric prerelease identifier.')
   const identifier = prerelease?.split('.')[0]
-  const distTag = !prerelease ? 'latest' : /^[a-z][a-z0-9-]*$/.test(identifier) && identifier !== 'latest' ? identifier : 'next'
+  const namedChannel = typeof identifier === 'string' && /^[a-z][a-z0-9-]*$/i.test(identifier) &&
+    identifier.toLowerCase() !== 'latest' && !/^v\d/i.test(identifier)
+  const distTag = !prerelease ? 'latest' : namedChannel ? identifier : 'next'
   return { version, tag: `v${version}`, prerelease: Boolean(prerelease), distTag }
 }
 
@@ -26,7 +28,11 @@ export async function planRelease({ mode, ref, sha, requestedTag, repository, gi
   }
   const tagRef = `refs/tags/${requestedTag}`
   const existingObject = mode === 'new' ? null : git('rev-parse', '--verify', tagRef)
-  if (mode === 'retry' || mode === 'github-only') sha = git('rev-parse', '--verify', `${tagRef}^{commit}`)
+  const existingCommit = mode === 'new' ? null : git('rev-parse', '--verify', `${tagRef}^{commit}`)
+  if (mode === 'retry' || mode === 'github-only') {
+    if (sha && sha !== existingCommit) throw new Error('The tag does not point to the requested commit.')
+    sha = existingCommit
+  }
   if (!shaPattern.test(sha ?? '')) throw new Error('Specify the complete release commit SHA.')
 
   const manifest = JSON.parse(git('show', `${sha}:package.json`))
@@ -39,11 +45,16 @@ export async function planRelease({ mode, ref, sha, requestedTag, repository, gi
       throw new Error('The release commit must be in the first-parent history of main.')
     }
     const runs = await api(`/repos/${repository}/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=${sha}`)
-    if (!runs.workflow_runs.some((run) =>
+    const run = runs.workflow_runs.find((run) =>
       run.head_sha === sha && run.head_branch === 'main' && run.event === 'push' &&
       run.path === '.github/workflows/ci.yml' && run.conclusion === 'success',
-    )) {
+    )
+    if (!Number.isInteger(run?.id)) {
       throw new Error('The release commit has no successful main CI run.')
+    }
+    const jobs = await api(`/repos/${repository}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`)
+    if (!jobs.jobs.some((job) => job.name === 'Build' && job.conclusion === 'success')) {
+      throw new Error('The successful main CI run did not build this release commit.')
     }
   }
 
@@ -67,10 +78,26 @@ export async function planRelease({ mode, ref, sha, requestedTag, repository, gi
 
 export function releaseNotes(changelog, version) {
   const lines = changelog.split('\n')
-  const start = lines.findIndex((line) => line.startsWith(`## [${version}]`) || line.startsWith(`## [v${version}]`))
+  const headings = []
+  let fence
+  for (const [index, line] of lines.entries()) {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
+    if (fence) {
+      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) {
+        fence = undefined
+      }
+    } else if (marker) {
+      fence = marker[1]
+    } else if (/^##\s/.test(line)) {
+      headings.push(index)
+    }
+  }
+  const start = headings.findIndex((index) =>
+    lines[index].startsWith(`## [${version}]`) || lines[index].startsWith(`## [v${version}]`),
+  )
   if (start === -1) return ''
-  const end = lines.findIndex((line, index) => index > start && /^##\s/.test(line))
-  return lines.slice(start + 1, end === -1 ? lines.length : end).join('\n').trim()
+  const end = headings[start + 1] ?? lines.length
+  return lines.slice(headings[start] + 1, end).join('\n').trim()
 }
 
 async function githubApi(route) {
@@ -109,7 +136,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     api: githubApi,
     isPublished,
   })
-  const notes = releaseNotes(git('show', `${plan.sha}:CHANGELOG.md`), plan.version)
+  const changelog = execFileSync('git', ['ls-tree', '--name-only', plan.sha, '--', 'CHANGELOG.md'], { encoding: 'utf8' }).trim()
+  const notes = changelog ? releaseNotes(git('show', `${plan.sha}:CHANGELOG.md`), plan.version) : ''
   if (!notes && process.env.RELEASE_MODE === 'new') throw new Error('The new version has no changelog notes.')
   writeFileSync(join(process.env.RUNNER_TEMP, 'release-notes.md'), `${notes || `Release ${plan.tag}`}\n`)
   const outputs = Object.entries(plan).filter(([, value]) => value !== null)
