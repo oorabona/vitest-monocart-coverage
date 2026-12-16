@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-16
+
+### Changed
+- switch npm version badge from badge.fury.io to shields.io ([30a2b37](https://github.com/oorabona/vitest-monocart-coverage/commit/30a2b37))
+
+### Fixed
+- support coverage on Vitest 4.1 and 5 (#43) ([3d93879](https://github.com/oorabona/vitest-monocart-coverage/commit/3d93879))
+
 ## [3.0.1] - 2026-05-05
 
 ### Fixed
@@ -138,7 +146,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - update CI workflow and scripts for improved coverage reporting
 
 
-[Unreleased]: https://github.com/oorabona/vitest-monocart-coverage/compare/v3.0.1...HEAD
+[Unreleased]: https://github.com/oorabona/vitest-monocart-coverage/compare/v4.0.0...HEAD
 [v1.0.0]: https://github.com/oorabona/vitest-monocart-coverage/releases/tag/v1.0.0
 [v1.1.0]: git+https://github.com/oorabona/vitest-monocart-coverage.git/releases/tag/v1.1.0
 [v1.2.0]: https://github.com/oorabona/vitest-monocart-coverage/releases/tag/v1.2.0
@@ -150,3 +158,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [3.0.0]: https://github.com/oorabona/vitest-monocart-coverage/releases/tag/v3.0.0
 [v3.0.1]: https://github.com/oorabona/vitest-monocart-coverage/releases/tag/v3.0.1
 [3.0.1]: https://github.com/oorabona/vitest-monocart-coverage/releases/tag/v3.0.1
+[v4.0.0]: https://github.com/oorabona/vitest-monocart-coverage/releases/tag/v4.0.0
+[4.0.0]: https://github.com/oorabona/vitest-monocart-coverage/releases/tag/v4.0.0
