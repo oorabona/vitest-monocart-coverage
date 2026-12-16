@@ -59,6 +59,7 @@
     "prepare": "simple-git-hooks",
     "release": "pnpm release-it --config .release-it.no-changelog.json",
     "release:auto": "pnpm release-it",
+    "release:prepare": "release-it --ci --no-npm.publish --no-github.release --no-git.commit --no-git.tag --no-git.push",
     "retry-publish": "pnpm release-it-preset retry-publish-preflight && pnpm release-it --config .release-it.retry-publish.json",
     "hotfix": "pnpm release-it --config .release-it.hotfix.json",
     "republish": "pnpm release-it --config .release-it.republish.json",

@@ -154,6 +154,15 @@ pnpm republish
 
 ## GitHub Actions Workflows
 
+### Prepare a version patch
+
+Run **Prepare Release** manually from `main`. Choose a patch, minor, major or
+prerelease increment. For a prerelease, you can also provide an identifier such
+as `rc`. Download the `release-patch` artifact and apply `release.patch` on a
+branch with `git apply release.patch`. Review `package.json` and `CHANGELOG.md`
+in the version pull request. The workflow runs with read-only permissions and
+leaves the commit, tags and npm registry untouched.
+
 ### 🚀 CI & Release (`ci.yml`)
 
 **Trigger:** Manual (`workflow_dispatch`)

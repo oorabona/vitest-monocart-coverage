@@ -1,0 +1,57 @@
+name: Prepare Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_type:
+        description: Version increment
+        type: choice
+        default: patch
+        options: [patch, minor, major, prerelease]
+      preid:
+        description: Optional prerelease identifier such as rc or beta
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Prepare the version and changelog
+        env:
+          RELEASE_TYPE: ${{ inputs.release_type }}
+          PRERELEASE_ID: ${{ inputs.preid }}
+        run: |
+          case "$RELEASE_TYPE" in
+            patch|minor|major|prerelease) ;;
+            *) echo 'Invalid version increment.' >&2; exit 1 ;;
+          esac
+          if [[ -n "$PRERELEASE_ID" && "$RELEASE_TYPE" != prerelease ]]; then
+            echo 'Select the prerelease increment to use an identifier.' >&2
+            exit 1
+          fi
+          args=(--increment "$RELEASE_TYPE")
+          if [[ -n "$PRERELEASE_ID" ]]; then
+            args+=("--preRelease=$PRERELEASE_ID")
+          fi
+          pnpm release:prepare "${args[@]}"
+          git diff --binary -- package.json CHANGELOG.md > "$RUNNER_TEMP/release.patch"
+          test -s "$RUNNER_TEMP/release.patch"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-patch
+          path: ${{ runner.temp }}/release.patch
+          if-no-files-found: error
