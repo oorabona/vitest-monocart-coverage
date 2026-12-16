@@ -25,14 +25,12 @@ Architecturally speaking, it is not a full stack coverage provider but instead i
 
 ## Self-Coverage (Dogfooding)
 
-This package validates its own implementation by running its Monocart-based provider on itself. Coverage thresholds are enforced in CI:
+CI runs the native V8 provider with a 90% threshold for statements, branches,
+functions, and lines. Monocart self-coverage generates HTML, LCOV, and console
+reports. Threshold enforcement in the custom provider is tracked in
+[#45](https://github.com/oorabona/vitest-monocart-coverage/issues/45).
 
-| Command | Reporter | Threshold |
-|---|---|---|
-| `pnpm test:coverage` | V8 native | ≥ 90% |
-| `pnpm test:coverage:self:prod` | Monocart self-coverage | ≥ 90% |
-
-The actual achieved coverage exceeds the threshold (verified on every CI run). Run locally:
+Run locally:
 
 ```bash
 pnpm test:coverage          # V8 provider, fast feedback
