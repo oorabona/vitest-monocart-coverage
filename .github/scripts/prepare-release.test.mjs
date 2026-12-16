@@ -76,13 +76,17 @@ test('prepares the requested version and a reversible patch without creating com
   await t.test('preserves the manually prepared notes in the next release', () => {
     git('restore', '--source', base, '--', ...releaseFiles)
     const changelogPath = join(repo, 'CHANGELOG.md')
-    const notes = '    Preserve the leading indentation\n\n### Fixed\n\n- Leave $$$$ and $& as written.\n\n---\n\n```markdown\n## [4.0.1]\nA heading in a code sample\n```\n\nKeep the rest of the notes.'
-    writeFileSync(changelogPath, readFileSync(changelogPath, 'utf8').replace('## [Unreleased]', () => `## [Unreleased]\n\n${notes}`))
+    const notes = '    Preserve the leading indentation\n\n### Fixed\n\n- Leave $$$$ and $& as written.\n\n---\n\n```markdown\n## [4.0.1]\nA heading in a code sample\n```\n\n[4.0.1]: https://example.invalid/old\n\nKeep the rest of the notes.'
+    const original = readFileSync(changelogPath, 'utf8')
+    writeFileSync(changelogPath, original.replace('## [Unreleased]', () => `\`\`\`inline\`\`\`\n\n## [Unreleased] ##\n\n${notes}`) +
+      '\n## [Old example]\n\n```markdown\n## [4.0.1]\n```\n')
     const artifacts = join(tmp, 'manual-notes')
     mkdirSync(artifacts)
     execFileSync(process.execPath, [script, 'patch', '', artifacts], { cwd: repo, env, stdio: 'pipe' })
     const changelog = readFileSync(changelogPath, 'utf8')
-    assert.ok(changelog.slice(changelog.indexOf('## [4.0.1] - ')).includes(notes))
+    const chapter = '## [4.0.1](https://github.com/oorabona/vitest-monocart-coverage/releases/tag/v4.0.1) - '
+    assert.ok(changelog.includes(chapter))
+    assert.ok(changelog.slice(changelog.indexOf(chapter)).includes(notes))
     assert.equal(gitState(), originalRefs)
   })
 

@@ -1,5 +1,4 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
@@ -10,9 +9,9 @@ const presetConfig = require.resolve('@oorabona/release-it-preset/config/default
 const presetScript = resolve(dirname(presetConfig), '../bin/run-script.js')
 const [increment, identifier, artifactDirectory] = process.argv.slice(2)
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
-const currentVersion = () => JSON.parse(readFileSync('package.json', 'utf8')).version
+const readManifest = () => JSON.parse(readFileSync('package.json', 'utf8'))
 const versionHeading = (version) =>
-  new RegExp(`^##\\s+\\[?v?${version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\]?(?=\\s|$)`)
+  new RegExp(`^\\[?v?${version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\]?(?=[\\s(]|$)`)
 
 function versionHeadings(lines) {
   const headings = []
@@ -23,10 +22,11 @@ function versionHeadings(lines) {
       if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) {
         fence = undefined
       }
-    } else if (marker) {
+    } else if (marker && (marker[1][0] === '~' || !marker[2].includes('`'))) {
       fence = marker[1]
-    } else if (/^##\s/.test(line)) {
-      headings.push(index)
+    } else {
+      const heading = /^ {0,3}##[ \t]+(.*)$/.exec(line)
+      if (heading) headings.push({ index, text: heading[1].replace(/[ \t]+#+[ \t]*$/, '').trim() })
     }
   }
   return headings
@@ -39,7 +39,8 @@ function prepare() {
   if (identifier && increment !== 'prerelease') {
     throw new Error('Select the prerelease increment to use an identifier.')
   }
-  const previous = currentVersion()
+  const manifest = readManifest()
+  const previous = manifest.version
   const version = semver.inc(previous, increment, identifier || undefined)
   if (!version || !semver.gt(version, previous)) {
     throw new Error('The requested version must be greater than the current version.')
@@ -54,43 +55,36 @@ function prepare() {
 
   const lines = readFileSync('CHANGELOG.md', 'utf8').split('\n')
   const headings = versionHeadings(lines)
-  if (headings.some((index) => versionHeading(version).test(lines[index]))) {
+  if (headings.some(({ text }) => versionHeading(version).test(text))) {
     throw new Error(`CHANGELOG.md already has a section for ${version}.`)
   }
-  const unreleased = headings.findIndex((index) => /^## \[Unreleased\]\s*$/.test(lines[index]))
+  const unreleased = headings.findIndex(({ text }) => text === '[Unreleased]')
   if (unreleased === -1) throw new Error('CHANGELOG.md must contain an [Unreleased] section.')
-  const start = headings[unreleased] + 1
-  const end = headings[unreleased + 1] ?? lines.length
-  const notes = lines.slice(start, end).join('\n')
-  let placeholder
+  const start = headings[unreleased].index + 1
+  const end = headings[unreleased + 1]?.index ?? lines.length
+  let notes = lines.slice(start, end).join('\n')
   if (!notes.trim() || notes.trim() === 'No changes yet.') {
+    writeFileSync('CHANGELOG.md', '## [Unreleased]\n')
     execFileSync(process.execPath, [presetScript, 'populate-unreleased-changelog'], {
       env: { ...process.env, GIT_CHANGELOG_SINCE: git('rev-parse', `${currentTag}^{commit}`) },
       stdio: 'inherit',
     })
-  } else {
-    // Let the preset update the headings and links without interpreting the authored Markdown.
-    placeholder = `release-notes-${randomUUID()}`
-    lines.splice(start, end - start, '', placeholder, '')
-    writeFileSync('CHANGELOG.md', lines.join('\n'))
+    notes = readFileSync('CHANGELOG.md', 'utf8').split('\n').slice(1).join('\n')
   }
 
   execFileSync('npm', ['version', version, '--no-git-tag-version', '--ignore-scripts'], {
     stdio: 'inherit',
   })
-  execFileSync(process.execPath, [presetScript, 'republish-changelog'], { stdio: 'inherit' })
-  let changelog = readFileSync('CHANGELOG.md', 'utf8')
-  if (placeholder) {
-    const parts = changelog.split(placeholder)
-    if (parts.length !== 2) throw new Error('The changelog preset did not preserve the notes marker.')
-    changelog = parts.join(notes)
-    writeFileSync('CHANGELOG.md', changelog)
-  }
+  const repo = manifest.repository.url.replace(/^git\+/, '').replace(/\.git$/, '')
+  const date = new Date().toISOString().slice(0, 10)
+  const heading = `## [${version}](${repo}/releases/tag/v${version}) - ${date}`
+  const changelog = [...lines.slice(0, start), '', heading, notes, '', ...lines.slice(end)].join('\n')
+  writeFileSync('CHANGELOG.md', changelog)
 
   if (git('rev-parse', 'HEAD') !== base) throw new Error('Release preparation created a commit.')
   const preparedLines = changelog.split('\n')
-  if (currentVersion() !== version ||
-    !versionHeadings(preparedLines).some((index) => versionHeading(version).test(preparedLines[index]))) {
+  if (readManifest().version !== version ||
+    !versionHeadings(preparedLines).some(({ text }) => versionHeading(version).test(text))) {
     throw new Error('The release must update both the version and its changelog notes.')
   }
   const patch = execFileSync('git', ['diff', '--binary', base, '--', 'package.json', 'CHANGELOG.md'])
