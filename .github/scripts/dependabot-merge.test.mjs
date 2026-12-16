@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { verifiedDeployment } from '../../infra/github/verify-main.mjs'
 import { activeRules, allowedDependencyFiles, eligiblePull, reconcile } from './dependabot-merge.mjs'
 
 const repository = 'oorabona/vitest-monocart-coverage'
@@ -101,12 +102,35 @@ test('only the canonical compatible Dependabot pull request is eligible', () => 
 test('requires strict checks from the Actions app on a non-rewritable main', () => {
   assert.equal(activeRules(rules), true)
   assert.equal(activeRules(rules.slice(0, 2)), false)
+  assert.equal(activeRules(rules.filter((rule) => rule.type !== 'deletion')), false)
+  const missingContext = structuredClone(rules)
+  missingContext[0].parameters.required_status_checks.pop()
+  assert.equal(activeRules(missingContext), false)
+  const extraContext = structuredClone(rules)
+  extraContext[0].parameters.required_status_checks.push({ context: 'Other', integration_id: 15368 })
+  assert.equal(activeRules(extraContext), false)
   const loose = structuredClone(rules)
   loose[0].parameters.strict_required_status_checks_policy = false
   assert.equal(activeRules(loose), false)
   const wrongApp = structuredClone(rules)
   wrongApp[0].parameters.required_status_checks[0].integration_id = 42
   assert.equal(activeRules(wrongApp), false)
+})
+
+test('deployment verification requires the active rule and an explicitly empty bypass list', () => {
+  const metadata = {
+    id: 7,
+    name: 'Checked main',
+    enforcement: 'active',
+    target: 'branch',
+    conditions: { ref_name: { include: ['refs/heads/main'] } },
+    bypass_actors: [],
+  }
+  assert.equal(verifiedDeployment(metadata, rules), true)
+  assert.equal(verifiedDeployment({ ...metadata, bypass_actors: [{ actor_type: 'Integration' }] }, rules), false)
+  assert.equal(verifiedDeployment({ ...metadata, bypass_actors: undefined }, rules), false)
+  assert.equal(verifiedDeployment({ ...metadata, enforcement: 'disabled' }, rules), false)
+  assert.equal(verifiedDeployment({ ...metadata, id: 8 }, rules), false)
 })
 
 test('defers workflow changes, uninspectable changes, and release dependencies', () => {
@@ -153,6 +177,9 @@ test('never merges on a changed head, untested base, or incomplete or unsuccessf
     [checkPath, withoutAge],
     [checkPath, neutralCodeQL],
     [checkPath, agePending],
+    [checkPath, [...checks, { name: 'Another required pipeline', head_sha: sha, conclusion: 'failure' }]],
+    [checkPath, [...checks, { name: 'Another required pipeline', head_sha: sha, conclusion: null }]],
+    [`/commits/${sha}/status`, [{ state: 'failure' }]],
     [checkPath, new Error('Temporary service failure')],
   ]) {
     const { entries, run, writes } = fixture()

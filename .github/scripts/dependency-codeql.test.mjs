@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { verifySarif } from './dependency-codeql.mjs'
 
 function report(score) {
@@ -35,4 +40,26 @@ test('reads rule metadata from CodeQL query-pack extensions', () => {
   assert.doesNotThrow(() => verifySarif(analysis))
   run.tool.extensions[0].rules[0].properties['security-severity'] = '9.5'
   assert.throws(() => verifySarif(analysis), /high-severity finding/)
+})
+
+test('the CLI rejects missing or invalid reports and incomplete runs', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'dependency-codeql-test-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const script = fileURLToPath(new URL('./dependency-codeql.mjs', import.meta.url))
+  const reportPath = join(directory, 'analysis.sarif')
+  const malformedResults = report('4.0')
+  malformedResults.runs[0].results = null
+  const unsuccessful = report('4.0')
+  unsuccessful.runs[0].invocations = [{ executionSuccessful: false }]
+  for (const [contents, message] of [
+    [null, 'did not produce a SARIF report'],
+    ['not JSON', 'SyntaxError'],
+    [JSON.stringify(malformedResults), 'invalid results'],
+    [JSON.stringify(unsuccessful), 'did not complete successfully'],
+  ]) {
+    if (contents !== null) writeFileSync(reportPath, contents)
+    const result = spawnSync(process.execPath, [script, directory], { encoding: 'utf8' })
+    assert.equal(result.status, 1)
+    assert.ok(result.stderr.includes(message))
+  }
 })
