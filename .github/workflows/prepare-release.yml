@@ -1,0 +1,44 @@
+name: Prepare Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_type:
+        description: Version increment
+        type: choice
+        default: patch
+        options: [patch, minor, major, prerelease]
+      preid:
+        description: Optional prerelease identifier such as rc or beta
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Prepare the version and changelog
+        env:
+          RELEASE_TYPE: ${{ inputs.release_type }}
+          PRERELEASE_ID: ${{ inputs.preid }}
+        run: node .github/scripts/prepare-release.mjs "$RELEASE_TYPE" "$PRERELEASE_ID" "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-patch
+          path: |
+            ${{ runner.temp }}/release.patch
+            ${{ runner.temp }}/release-base.txt
+          if-no-files-found: error
