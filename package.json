@@ -108,7 +108,7 @@
     "release-it": "^20.0.1",
     "rimraf": "^6.0.1",
     "simple-git-hooks": "^2.13.1",
-    "tsup": "^8.5.0",
+    "tsup": "^9.0.0",
     "tsx": "^4.20.5",
     "typescript": "^5.9.2",
     "vite": "^7.3.8",
