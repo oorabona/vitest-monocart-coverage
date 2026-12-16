@@ -151,8 +151,14 @@ jobs:
   build:
     runs-on: ubuntu-latest
     name: Build
-    needs: [validate, validate-vitest-5]
+    needs: [validate, validate-vitest-5, dependency-codeql]
+    if: ${{ !cancelled() }}
     steps:
+      - name: Require successful validation
+        if: >-
+          needs.validate.result != 'success' || needs.validate-vitest-5.result != 'success' ||
+          (needs.dependency-codeql.result != 'success' && needs.dependency-codeql.result != 'skipped')
+        run: exit 1
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
