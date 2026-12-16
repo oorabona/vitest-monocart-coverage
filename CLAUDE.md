@@ -37,7 +37,7 @@ This project creates a custom Vitest coverage plugin that connects Vitest to Mon
 - **Coverage**: V8 provider with 90% threshold requirements (branches, functions, lines, statements)
 - **Test isolation**: Enabled with fork pool
 - **Timeouts**: 10s test, 10s hooks, 5s teardown
-- **Self-Coverage**: `vitest.self-coverage.config.ts` achieves 100% branch coverage using Monocart provider
+- **Self-Coverage**: `vitest.self-coverage.config.ts` generates a separate report using the Monocart provider
 - **Error Testing**: Comprehensive error handling tests for edge cases and fallbacks
 
 ### Code Quality
