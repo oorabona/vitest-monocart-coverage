@@ -35,7 +35,7 @@ jobs:
           RELEASE_TYPE: ${{ inputs.release_type }}
           PRERELEASE_ID: ${{ inputs.preid }}
         run: node .github/scripts/prepare-release.mjs "$RELEASE_TYPE" "$PRERELEASE_ID" "$RUNNER_TEMP"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-patch
           path: |
