@@ -9,6 +9,8 @@
 
 A Vitest custom coverage provider that integrates Vitest's V8 coverage engine with [Monocart coverage reporting](https://github.com/cenfun/monocart-coverage-reports) for enhanced visualization and features.
 
+The provider requires Node.js 22 or later. Building from source requires Node.js 22.18+ on the Node 22 line, 24.11+ on the Node 24 line, or 26 or later.
+
 Architecturally speaking, it is not a full stack coverage provider but instead it sits on top of Vitest coverage-v8 package to enhance it by bridging it to Monocart.
 
 ## Features

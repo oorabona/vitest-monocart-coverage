@@ -19,7 +19,7 @@ This repo implements a custom Vitest coverage provider that enriches V8 coverage
 - Source filtering inherits Vitest `coverage.include/exclude`; implemented with `picomatch`.
 - Package exports expose Node and Browser entrypoints; use `/browser` with `@vitest/browser`.
 
-## Workflows (Node ≥ 20.19, pnpm)
+## Workflows (Node 22.18+ on the Node 22 line, pnpm)
 - Build: `pnpm build` (prod) or `pnpm build:dev` (with source maps). Output: `dist/` via `tsup`.
 - Lint/format: `pnpm check` (Biome) or `pnpm check:fix`.
 - Typecheck: `pnpm typecheck` (and `:browser`, `:tests`).

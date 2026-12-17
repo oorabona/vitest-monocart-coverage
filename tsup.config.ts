@@ -11,7 +11,7 @@ export default defineConfig([
     clean: true,
     treeshake: true,
     minify: false,
-    target: 'node21',
+    target: 'node22',
     external: ['vitest', 'monocart-coverage-reports'],
     outDir: 'dist',
     banner: {
@@ -65,7 +65,7 @@ export default defineConfig([
     clean: false,
     treeshake: true,
     minify: false,
-    target: 'node21', // Node.js target
+    target: 'node22', // Node.js target
     platform: 'node',
     external: ['vitest', 'monocart-coverage-reports', 'node:fs', 'node:path', 'node:url'],
     outDir: 'dist',
