@@ -50,6 +50,6 @@ export default defineConfig({
     pool: 'forks',
   },
   esbuild: {
-    target: 'node20',
+    target: 'node22',
   },
 })
