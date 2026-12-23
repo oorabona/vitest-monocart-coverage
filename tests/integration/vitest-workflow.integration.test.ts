@@ -306,7 +306,14 @@ export default withMonocartProvider({
       .map(record => record.split('\n'))
       .sort(([a = ''], [b = '']) => a.localeCompare(b))
     // Only the calls through Vite, which take the first branch, count for the TypeScript files.
-    const throughVite = ['FNDA:0,neverCalled', 'FNDA:1,called', 'DA:4,0', 'DA:8,1']
+    const throughVite = [
+      'FNDA:0,neverCalled',
+      'FNDA:1,called',
+      'DA:3,0',
+      'DA:4,0',
+      'DA:7,1',
+      'DA:8,1',
+    ]
     const branches = ['BRDA:4,0,0,0', 'BRDA:4,0,1,0', 'BRDA:8,1,0,1', 'BRDA:8,1,1,0']
     const expected = [
       ['SF:src/common.cjs', 'FNDA:0,neverCalled', 'FNDA:11,called', 'DA:2,0', 'DA:5,11'],
@@ -320,8 +327,8 @@ export default withMonocartProvider({
       expect(records[index]).toEqual(expect.arrayContaining(lines))
     })
     for (const record of records.slice(3)) {
-      expect(record.filter(line => /^(FNDA|BRDA):/.test(line))).toEqual([
-        ...throughVite.filter(line => line.startsWith('FNDA')),
+      expect(record.filter(line => /^(FNDA|DA|BRDA):/.test(line))).toEqual([
+        ...throughVite,
         ...branches,
       ])
     }

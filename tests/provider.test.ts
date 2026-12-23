@@ -173,16 +173,23 @@ describe('MonocartCoverageProvider', () => {
     const root = resolve('coverage-fixture')
     const url = pathToFileURL(resolve(root, 'src/shared.ts')).href
     const otherUrl = pathToFileURL(resolve(root, 'src/other.ts')).href
-    const complete = (length: number, scriptUrl = url) => ({
+    const complete = (length: number, scriptUrl = url, functionName = '') => ({
       scriptId: '7',
       url: scriptUrl,
       startOffset: 10,
       functions: [
         { functionName: '', ranges: [{ startOffset: 0, endOffset: length, count: 1 }] },
-        { functionName: '', ranges: [{ startOffset: 5, endOffset: length, count: 1 }] },
+        { functionName, ranges: [{ startOffset: 5, endOffset: length, count: 1 }] },
       ],
     })
-    const later = { scriptId: '7', url, startOffset: 10, functions: [] }
+    const later = {
+      scriptId: '7',
+      url,
+      startOffset: 10,
+      functions: [
+        { functionName: 'called', ranges: [{ startOffset: 12, endOffset: 20, count: 1 }] },
+      ],
+    }
     const generate = async (entries: object[]) => {
       const reporter = { addCoverageData: vi.fn() }
       ;(provider as any).reporter = reporter
@@ -202,17 +209,16 @@ describe('MonocartCoverageProvider', () => {
       map: null,
     } as unknown as Awaited<ReturnType<typeof provider.transformFile>>)
 
-    expect(await generate([complete(30), later])).toEqual([2, 0])
-    expect(await generate([complete(30), complete(30), later])).toEqual([2, 2, 0])
-    expect(await generate([complete(30), complete(40, otherUrl), later])).toEqual([2, 2, 0])
+    expect(await generate([complete(30), later])).toEqual([2, 1])
+    expect(await generate([complete(30), complete(30), later])).toEqual([2, 2, 1])
+    expect(await generate([complete(30), complete(40, otherUrl), later])).toEqual([2, 2, 1])
     expect(await generate([complete(30), complete(40), later])).toEqual([2, 2])
     expect(await generate([complete(30), complete(40), complete(30), later])).toEqual([2, 2, 2])
     // Vitest looks offsets up by file name: this one may belong to another load of the file.
     expect(await generate([later])).toEqual([])
+    expect(await generate([complete(30), { ...later, scriptId: '8' }])).toEqual([2])
     // A function of the file's own that ends the script is not Vitest's wrapper.
-    const own = complete(30)
-    own.functions[1].functionName = 'last'
-    expect(await generate([own])).toEqual([])
+    expect(await generate([complete(30, url, 'last')])).toEqual([])
   })
 
   it('leaves out a script whose file is gone and still reports the others', async () => {
@@ -253,6 +259,8 @@ describe('MonocartCoverageProvider', () => {
       { functionName: '', ranges: [{ startOffset: 0, endOffset: 40, count: 1 }] },
       { functionName: 'called', ranges: [{ startOffset: 7, endOffset: 24, count: 1 }] },
     ]
+    // V8's later reports in one worker have no top-level function.
+    const later = { url, startOffset: 0, functions: functions.slice(1) }
     await provider.initialize(mockCtx as Vitest)
     provider.options.include = ['**/src/**']
     const reporter = { addCoverageData: vi.fn() }
@@ -263,7 +271,7 @@ describe('MonocartCoverageProvider', () => {
     } as unknown as Awaited<ReturnType<typeof provider.transformFile>>)
     vi.spyOn(provider, 'readCoverageFiles').mockImplementation(
       async ({ onFileRead, onFinished }) => {
-        onFileRead({ result: [{ url, startOffset: 0, functions }] } as Parameters<
+        onFileRead({ result: [{ url, startOffset: 0, functions }, later] } as Parameters<
           typeof onFileRead
         >[0])
         await onFinished(
@@ -282,6 +290,16 @@ describe('MonocartCoverageProvider', () => {
         scriptOffset: 0,
         functions: [
           { functionName: '', ranges: [{ startOffset: 0, endOffset: 40, count: 1 }] },
+          { functionName: 'called', ranges: [{ startOffset: 7, endOffset: 24, count: 1 }] },
+        ],
+        source: 'export function called() {}',
+        sourceMap: undefined,
+      },
+      {
+        url,
+        startOffset: 0,
+        scriptOffset: 0,
+        functions: [
           { functionName: 'called', ranges: [{ startOffset: 7, endOffset: 24, count: 1 }] },
         ],
         source: 'export function called() {}',
