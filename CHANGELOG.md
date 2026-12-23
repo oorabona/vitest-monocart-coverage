@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.0.2](https://github.com/oorabona/vitest-monocart-coverage/releases/tag/v4.0.2) - 2026-12-23
+
 ### Fixed
 
 - Ship every type declaration the package exports. 4.0.1 had none for `./browser-runtime`, so a strict TypeScript import of it failed ([#82](https://github.com/oorabona/vitest-monocart-coverage/issues/82)).
