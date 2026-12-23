@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.0.1](https://github.com/oorabona/vitest-monocart-coverage/releases/tag/v4.0.1) - 2026-12-23
+
 ### Changed
 
 - Require Node.js 22 or later and build with tsup 9. On the Node.js 22 line, building from source requires Node.js 22.18 or later.
