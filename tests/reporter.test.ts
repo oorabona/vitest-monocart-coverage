@@ -63,6 +63,35 @@ describe('MonocartReporter', () => {
     expect(reporter).toBeInstanceOf(MonocartReporter)
   })
 
+  it.each([
+    { reportOptions: {}, exists: true, cleaned: 1 },
+    { reportOptions: {}, exists: false, cleaned: 0 },
+    { reportOptions: { clean: false }, exists: true, cleaned: 0 },
+  ])(
+    'removes the previous report $cleaned time(s) without data: $reportOptions, existing output $exists',
+    async ({ reportOptions, exists, cleaned }) => {
+      const MCR = (await import('monocart-coverage-reports')).default
+      const mockMcr = {
+        add: vi.fn(),
+        generate: vi.fn().mockResolvedValue(undefined),
+        clean: vi.fn(),
+      }
+      vi.mocked(MCR).mockImplementation(() => mockMcr as any)
+      mockExistsSync.mockReturnValue(exists)
+      const reporter = await MonocartReporter.create(createFullConfig(), reportOptions)
+      const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }
+      ;(reporter as any).logger = logger
+
+      await reporter.generateReport()
+
+      expect(mockMcr.clean).toHaveBeenCalledTimes(cleaned)
+      // Monocart keeps V8's raw data inside the directory; removing the directory would not.
+      expect(mockRmSync).not.toHaveBeenCalled()
+      expect(logger.warn).toHaveBeenCalledExactlyOnceWith('No coverage data to report')
+      expect(logger.info).not.toHaveBeenCalled()
+    },
+  )
+
   it('should clean output directory when it exists', async () => {
     mockRmSync.mockImplementation(() => {})
 

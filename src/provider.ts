@@ -69,14 +69,13 @@ function indexCompleteScripts(
 function ranThroughVite(script: ScriptCoverageWithOffset, code: string): boolean {
   const { functions, startOffset = 0 } = script
   const length = scriptLength(script)
-  if (length === undefined) {
-    return startOffset > 0
-  }
-  // Vitest wraps the code in a function that opens before `startOffset` and ends the script.
+  // Vitest wraps the code in an unnamed function that opens before `startOffset` and ends the script.
   return (
+    length !== undefined &&
     length > startOffset + code.length &&
     functions.some(
-      ({ ranges: [range] }) =>
+      ({ functionName, ranges: [range] }) =>
+        functionName === '' &&
         range !== undefined &&
         range.startOffset > 0 &&
         range.startOffset < startOffset &&
@@ -177,7 +176,7 @@ export class MonocartCoverageProvider extends BaseCoverageProvider implements Co
     environment: string,
   ): Promise<void> {
     const usesNodeRunner = project.config.experimental.viteModuleRunner === false
-    const findScript = indexCompleteScripts(entries)
+    const findScript = usesNodeRunner ? undefined : indexCompleteScripts(entries)
 
     const coverage = []
     for (const entry of entries) {
@@ -189,7 +188,7 @@ export class MonocartCoverageProvider extends BaseCoverageProvider implements Co
         continue
       }
 
-      const script = findScript(entry)
+      const script = findScript?.(entry)
       const transformed =
         usesNodeRunner || script?.startOffset
           ? await this.transformFile(filename, project, environment)

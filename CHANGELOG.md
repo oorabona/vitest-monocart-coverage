@@ -13,8 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Stop reporting executions on the wrong lines for modules that Vite did not run, such as modules loaded with `tsx`, `require` or a child process ([#78](https://github.com/oorabona/vitest-monocart-coverage/issues/78)). JavaScript that Node.js runs unchanged is reported as it is on disk. Code whose executed text is unavailable, such as the output of `tsx`, is left out of the report.
-- Remove the previous Monocart report when a run has no coverage to report.
+- Stop reporting executions on the wrong lines for modules that Vite did not run, such as modules loaded with `tsx`, `require` or a child process ([#78](https://github.com/oorabona/vitest-monocart-coverage/issues/78)). A script that Node.js ran is reported when it has the length of the file on disk. Other scripts, such as the output of `tsx`, are left out of the report.
+- Remove the previous report when Monocart receives no coverage and its output is outside Vitest's coverage directory.
 
 ## [4.0.0] - 2026-12-16
 

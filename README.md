@@ -425,8 +425,9 @@ Browser reports track JavaScript execution. CSS rule coverage is tracked in
 
 ### Code Run by Another Loader
 
-V8 reports positions in the text that ran, but not the text. In Node.js mode, a module is reported
-when the provider can find that text:
+V8 reports positions in the text that ran, but not the text. In Node.js mode, the provider infers the
+text from the length and structure of the script V8 measured, and leaves the script out when it finds
+no match:
 
 | How the module was loaded                                                                                | In the report                       |
 | -------------------------------------------------------------------------------------------------------- | ----------------------------------- |
@@ -435,9 +436,9 @@ when the provider can find that text:
 | By a loader that changes the length, for example `tsx`, or Node.js itself for TypeScript                 | No                                  |
 | `require` in Vitest's `vmThreads` and `vmForks` pools, or before coverage starts, for example `--import` | No                                  |
 
-A file loaded in several ways keeps the executions that can be reported. To cover a module that a
-test loads with `tsx`, import it in a test through Vite. Set `logging: 'debug'` to list the scripts
-left out.
+A loader that moves code without changing the length of the file is not detected. A file loaded in
+several ways keeps the executions that can be reported. To cover a module that a test loads with
+`tsx`, import it in a test through Vite. Set `logging: 'debug'` to list the scripts left out.
 
 With Vitest's `experimental.viteModuleRunner: false`, coverage uses the text Vitest derives from
 each file, and modules run by another loader are not detected.

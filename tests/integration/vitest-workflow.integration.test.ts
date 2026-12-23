@@ -319,6 +319,12 @@ export default withMonocartProvider({
     expected.forEach((lines, index) => {
       expect(records[index]).toEqual(expect.arrayContaining(lines))
     })
+    for (const record of records.slice(3)) {
+      expect(record.filter(line => /^(FNDA|BRDA):/.test(line))).toEqual([
+        ...throughVite.filter(line => line.startsWith('FNDA')),
+        ...branches,
+      ])
+    }
     expect(output).toMatch(/Left out .*only-tsx\.ts/)
 
     // A run with nothing to report must not leave the previous report in place.

@@ -108,8 +108,10 @@ export class MonocartReporter {
       const { outputDir } = this.config
       if (!results) {
         // Monocart returns before its own cleaning when it has no data.
-        if (this.reportOptions.clean !== false) {
-          await this.clean()
+        const fsModule = 'node:fs'
+        const { existsSync } = await import(/* @vite-ignore */ fsModule)
+        if (this.reportOptions.clean !== false && existsSync(outputDir)) {
+          this.mcr?.clean()
         }
         this.logger.warn('No coverage data to report')
         return
