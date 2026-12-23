@@ -91,6 +91,21 @@ jobs:
           tar -tf "$archive" | grep -Fx 'package/dist/index.js' > /dev/null
           digest=$(sha256sum "$archive" | cut -d ' ' -f1)
           printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+      # The browser entry loads browser-provider, which package.json does not name.
+      - name: Require every file the package exposes
+        id: package-files
+        run: |
+          archive="$RUNNER_TEMP/release-package/release.tgz"
+          tar -tf "$archive" > "$RUNNER_TEMP/package-files.txt"
+          tar -xOf "$archive" package/package.json |
+            jq -er '[.main, .module, .types, .exports, "dist/browser-provider.js", "dist/browser-provider.d.ts"
+              | .. | strings | "package/" + ltrimstr("./")] | unique[]' |
+            while IFS= read -r file; do
+              grep -Fxq -- "$file" "$RUNNER_TEMP/package-files.txt" || {
+                echo "The package does not contain $file." >&2
+                exit 1
+              }
+            done
       - uses: actions/upload-artifact@v7
         with:
           name: verified-release

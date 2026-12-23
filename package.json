@@ -35,9 +35,9 @@
     "dist/**/*.d.cts"
   ],
   "scripts": {
-    "build": "tsup",
-    "build:dev": "NODE_ENV=development tsup",
-    "dev": "NODE_ENV=development tsup --watch",
+    "build": "rimraf dist && tsup",
+    "build:dev": "rimraf dist && NODE_ENV=development tsup",
+    "dev": "rimraf dist && NODE_ENV=development tsup --watch",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",

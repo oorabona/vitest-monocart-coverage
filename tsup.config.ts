@@ -1,5 +1,7 @@
 import { defineConfig } from 'tsup'
 
+// The builds run at the same time into `dist`. None may clean it: that would delete the type
+// declarations another one has already written. The package scripts clean it before tsup starts.
 export default defineConfig([
   // Main Node.js build
   {
@@ -8,7 +10,7 @@ export default defineConfig([
     dts: true,
     splitting: false,
     sourcemap: process.env.NODE_ENV === 'development',
-    clean: true,
+    clean: false,
     treeshake: true,
     minify: false,
     target: 'node22',

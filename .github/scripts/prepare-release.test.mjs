@@ -17,12 +17,20 @@ test('prepares the requested version and a reversible patch without creating com
   const repo = join(tmp, 'repo')
   const env = { ...process.env }
   for (const name of ['GH_TOKEN', 'GITHUB_TOKEN', 'NODE_AUTH_TOKEN', 'NPM_TOKEN']) delete env[name]
-  execFileSync('git', ['clone', '--quiet', '--shared', '--no-checkout', source, repo], { env })
+  // Versions released after the base commit must not change what these cases can prepare.
+  const origin = join(tmp, 'origin.git')
+  execFileSync('git', ['clone', '--quiet', '--shared', '--bare', source, origin], { env })
+  const originGit = (...args) => execFileSync('git', args, { cwd: origin, env, encoding: 'utf8' }).trim()
+  if (!originGit('tag', '--list', 'v4.0.0')) {
+    originGit('fetch', '--quiet', 'https://github.com/oorabona/vitest-monocart-coverage.git', 'tag', 'v4.0.0')
+  }
+  originGit('update-ref', 'refs/tags/v4.1.0', 'HEAD')
+  for (const tag of originGit('tag', '--no-merged', base).split('\n').filter(Boolean)) {
+    originGit('update-ref', '-d', `refs/tags/${tag}`)
+  }
+  execFileSync('git', ['clone', '--quiet', '--shared', '--no-checkout', origin, repo], { env })
   const git = (...args) => execFileSync('git', args, { cwd: repo, env, encoding: 'utf8' }).trim()
   git('switch', '--quiet', '--force-create', 'main', base)
-  if (!git('tag', '--list', 'v4.0.0')) {
-    git('fetch', '--quiet', 'https://github.com/oorabona/vitest-monocart-coverage.git', 'tag', 'v4.0.0')
-  }
   symlinkSync(join(source, 'node_modules'), join(repo, 'node_modules'), 'dir')
   const gitState = () => git('for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads', 'refs/tags')
   const originalRefs = gitState()
