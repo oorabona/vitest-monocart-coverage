@@ -115,7 +115,7 @@ describe('MonocartCoverageProvider', () => {
     const url = pathToFileURL(filename).href
     const untransformed = pathToFileURL(resolve(root, 'src/untransformed.ts')).href
     const excluded = pathToFileURL(resolve(root, 'tests/excluded.ts')).href
-    const project = { config: { root } } as TestProject
+    const project = { config: { root, experimental: {} } } as TestProject
     const map = {
       version: 3 as const,
       sources: ['branch.ts'],
@@ -124,8 +124,9 @@ describe('MonocartCoverageProvider', () => {
       mappings: 'AAAA',
     }
     const entries = [
-      { url, startOffset: 0, functions: [] },
-      { url: untransformed, functions: [] },
+      { url, startOffset: 10, functions: [] },
+      { url: untransformed, startOffset: 10, functions: [] },
+      { url: pathToFileURL(resolve(root, 'src/required.cjs')).href, startOffset: 0, functions: [] },
       { url: excluded, functions: [] },
       { url: 'node:internal/errors', functions: [] },
     ]
@@ -153,11 +154,52 @@ describe('MonocartCoverageProvider', () => {
     expect(reporter.addCoverageData).toHaveBeenCalledExactlyOnceWith([
       {
         url,
-        startOffset: 0,
-        scriptOffset: 0,
+        startOffset: 10,
+        scriptOffset: 10,
         functions: [],
         source: 'export const branch = 1',
         sourceMap: { ...map, sourceRoot: pathToFileURL(`${resolve(root, 'src')}/`).href },
+      },
+    ])
+  })
+
+  it("reports Vitest's text for scripts run without the Vite module runner", async () => {
+    const root = resolve('coverage-fixture')
+    const url = pathToFileURL(resolve(root, 'src/stripped.ts')).href
+    const functions = [
+      { functionName: '', ranges: [{ startOffset: 0, endOffset: 40, count: 1 }] },
+      { functionName: 'called', ranges: [{ startOffset: 7, endOffset: 24, count: 1 }] },
+    ]
+    await provider.initialize(mockCtx as Vitest)
+    provider.options.include = ['**/src/**']
+    const reporter = { addCoverageData: vi.fn() }
+    ;(provider as any).reporter = reporter
+    vi.spyOn(provider, 'transformFile').mockResolvedValue({
+      code: 'export function called() {}',
+      map: null,
+    } as unknown as Awaited<ReturnType<typeof provider.transformFile>>)
+    vi.spyOn(provider, 'readCoverageFiles').mockImplementation(
+      async ({ onFileRead, onFinished }) => {
+        onFileRead({ result: [{ url, startOffset: 0, functions }] } as Parameters<
+          typeof onFileRead
+        >[0])
+        await onFinished(
+          { config: { root, experimental: { viteModuleRunner: false } } } as TestProject,
+          'ssr',
+        )
+      },
+    )
+
+    await provider.generateCoverage({ allTestsRun: true })
+
+    expect(reporter.addCoverageData).toHaveBeenCalledExactlyOnceWith([
+      {
+        url,
+        startOffset: 0,
+        scriptOffset: 0,
+        functions,
+        source: 'export function called() {}',
+        sourceMap: undefined,
       },
     ])
   })

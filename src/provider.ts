@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { isAbsolute, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { CoverageMap } from 'istanbul-lib-coverage'
@@ -28,6 +29,39 @@ import type {
 // RawCoverage is also not exported, so we define a minimal version here
 interface RawCoverage {
   result: ScriptCoverageWithOffset[]
+}
+
+/** Length of a script, known only when V8 reports its top-level function. */
+function scriptLength({ functions }: ScriptCoverageWithOffset): number | undefined {
+  return functions.find(
+    ({ functionName, ranges }) => functionName === '' && ranges[0]?.startOffset === 0,
+  )?.ranges[0]?.endOffset
+}
+
+/** Same URL and script id: another report of one script, from a later test file. */
+function scriptKey({ scriptId, url }: ScriptCoverageWithOffset): string {
+  return `${scriptId} ${url}`
+}
+
+/**
+ * Whether Vitest's module runner evaluated the script, so Vite's text is what V8 measured.
+ *
+ * Vitest looks `startOffset` up by file name, so another load of the same file can carry it too.
+ */
+function ranThroughVite(script: ScriptCoverageWithOffset): boolean {
+  const { functions, startOffset = 0 } = script
+  const length = scriptLength(script)
+  if (length === undefined) {
+    return startOffset > 0
+  }
+  // Vitest wraps the module in a function that opens before `startOffset` and ends the script.
+  return functions.some(
+    ({ ranges: [range] }) =>
+      range !== undefined &&
+      range.startOffset > 0 &&
+      range.startOffset < startOffset &&
+      range.endOffset === length,
+  )
 }
 
 /**
@@ -121,6 +155,14 @@ export class MonocartCoverageProvider extends BaseCoverageProvider implements Co
     project: TestProject,
     environment: string,
   ): Promise<void> {
+    const usesNodeRunner = project.config.experimental.viteModuleRunner === false
+    const completeScripts = new Map<string, ScriptCoverageWithOffset>()
+    for (const entry of entries) {
+      if (scriptLength(entry) !== undefined) {
+        completeScripts.set(scriptKey(entry), entry)
+      }
+    }
+
     const coverage = []
     for (const entry of entries) {
       if (!entry.url.startsWith('file:')) {
@@ -128,6 +170,19 @@ export class MonocartCoverageProvider extends BaseCoverageProvider implements Co
       }
       const filename = fileURLToPath(entry.url)
       if (!this.isIncluded(filename, project.config.root)) {
+        continue
+      }
+
+      const script =
+        scriptLength(entry) === undefined ? (completeScripts.get(scriptKey(entry)) ?? entry) : entry
+      if (!usesNodeRunner && !ranThroughVite(script)) {
+        const source = await readFile(filename, 'utf8').catch(() => undefined)
+        // Node.js runs plain JavaScript as it is on disk. Any other text is unknown here.
+        if (source !== undefined && source.length === scriptLength(script)) {
+          coverage.push({ ...entry, scriptOffset: 0, source })
+        } else {
+          this.logger.debug(`[provider] Left out ${entry.url}: the text that ran is unavailable`)
+        }
         continue
       }
 

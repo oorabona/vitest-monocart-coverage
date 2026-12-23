@@ -276,7 +276,7 @@ flowchart LR
 
 1. **Vitest Configuration**: Automatically sets V8 as coverage engine
 2. **Data Interception**: Captures raw coverage before Istanbul transformation
-3. **Source Enrichment**: Adds source code and maps from Vite's transform cache
+3. **Source Enrichment**: Adds source code and maps from Vite's transform cache to the modules Vite ran
 4. **Report Generation**: Delegates to Monocart for multiple output formats
 
 ## Advanced Configuration
@@ -422,6 +422,23 @@ This ensures seamless integration with your existing Vitest setup while providin
 
 Browser reports track JavaScript execution. CSS rule coverage is tracked in
 [issue #42](https://github.com/oorabona/vitest-monocart-coverage/issues/42).
+
+### Code Run by Another Loader
+
+In Node.js mode, a module is reported when its executed text is known:
+
+| How the module was loaded                                                 | In the report                     |
+| ------------------------------------------------------------------------- | --------------------------------- |
+| `import` in a test, through Vite                                          | Yes, with its original source     |
+| Plain JavaScript run by Node.js, for example with `require`               | Yes, as it is on disk             |
+| Any other transform, for example `tsx`, or TypeScript that Node.js strips | No: these executions are left out |
+
+A file loaded both ways keeps the executions of the loads that can be reported. To cover a module
+that a test loads with `tsx`, import it in a test through Vite. Set `logging: 'debug'` to list the
+scripts left out.
+
+With Vitest's `experimental.viteModuleRunner: false`, coverage uses the text Vitest derives from
+each file, and modules run by another loader are not detected.
 
 ## Documentation
 

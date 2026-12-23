@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Require Node.js 22 or later and build with tsup 9. On the Node.js 22 line, building from source requires Node.js 22.18 or later.
 
+### Fixed
+
+- Stop reporting executions on the wrong lines for modules that Vite did not run, such as modules loaded with `tsx`, `require` or a child process ([#78](https://github.com/oorabona/vitest-monocart-coverage/issues/78)). Plain JavaScript run by Node.js is reported as it is on disk. Other transformed code is left out of the report.
+
 ## [4.0.0] - 2026-12-16
 
 ### Changed
