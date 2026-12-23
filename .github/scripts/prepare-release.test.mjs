@@ -24,6 +24,7 @@ test('prepares the requested version and a reversible patch without creating com
   if (!originGit('tag', '--list', 'v4.0.0')) {
     originGit('fetch', '--quiet', 'https://github.com/oorabona/vitest-monocart-coverage.git', 'tag', 'v4.0.0')
   }
+  originGit('update-ref', 'refs/tags/v4.1.0', 'HEAD')
   for (const tag of originGit('tag', '--no-merged', base).split('\n').filter(Boolean)) {
     originGit('update-ref', '-d', `refs/tags/${tag}`)
   }
