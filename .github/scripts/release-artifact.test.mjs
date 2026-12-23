@@ -121,3 +121,48 @@ test('the real npm job verifies an archive before publication', async (t) => {
     })
   }
 })
+
+test('the pack job refuses an archive without a file package.json names', async (t) => {
+  const check = workflow.jobs.pack.steps.find((step) => step.id === 'package-files').run
+  const manifest = JSON.parse(readFileSync('package.json', 'utf8'))
+  const named = [
+    'dist/index.js',
+    'dist/index.cjs',
+    'dist/index.d.ts',
+    'dist/browser.js',
+    'dist/browser.d.ts',
+    'dist/browser-runtime.js',
+    'dist/browser-runtime.d.ts',
+  ]
+  const tmp = mkdtempSync(join(tmpdir(), 'monocart-package-files-'))
+  t.after(() => rmSync(tmp, { recursive: true, force: true }))
+  mkdirSync(join(tmp, 'release-package'))
+  const working = join(tmp, 'package')
+  mkdirSync(join(working, 'dist'), { recursive: true })
+  const run = (pkg) => {
+    writeFileSync(join(working, 'package.json'), JSON.stringify(pkg))
+    execFileSync('tar', ['-czf', join(tmp, 'release-package/release.tgz'), '-C', tmp, 'package'])
+    return spawnSync('bash', ['-e', '-o', 'pipefail', '-c', check], {
+      env: { ...process.env, RUNNER_TEMP: tmp }, encoding: 'utf8',
+    })
+  }
+  for (const file of named) writeFileSync(join(working, file), '')
+  const complete = run(manifest)
+  assert.equal(complete.status, 0, complete.stderr)
+  for (const file of named) {
+    await t.test(`without ${file}`, () => {
+      rmSync(join(working, file))
+      const result = run(manifest)
+      writeFileSync(join(working, file), '')
+      assert.equal(result.status, 1)
+      assert.match(result.stderr, new RegExp(`does not contain package/${file},`))
+    })
+  }
+  for (const field of ['main', 'module', 'types']) {
+    await t.test(`${field} names an absent file`, () => {
+      const result = run({ ...manifest, [field]: './dist/absent.js' })
+      assert.equal(result.status, 1)
+      assert.match(result.stderr, /does not contain package\/dist\/absent\.js,/)
+    })
+  }
+})

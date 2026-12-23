@@ -91,6 +91,19 @@ jobs:
           tar -tf "$archive" | grep -Fx 'package/dist/index.js' > /dev/null
           digest=$(sha256sum "$archive" | cut -d ' ' -f1)
           printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+      - name: Require every file package.json names
+        id: package-files
+        run: |
+          archive="$RUNNER_TEMP/release-package/release.tgz"
+          tar -tf "$archive" > "$RUNNER_TEMP/package-files.txt"
+          tar -xOf "$archive" package/package.json |
+            jq -er '[.main, .module, .types, .exports | .. | strings | "package/" + ltrimstr("./")] | unique[]' |
+            while IFS= read -r file; do
+              grep -Fxq -- "$file" "$RUNNER_TEMP/package-files.txt" || {
+                echo "The package does not contain $file, which package.json names." >&2
+                exit 1
+              }
+            done
       - uses: actions/upload-artifact@v7
         with:
           name: verified-release
