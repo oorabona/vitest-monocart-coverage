@@ -187,8 +187,8 @@ export function called(options: Options): string {
   return options.enabled ? 'on' : 'off'
 }
 `
-    for (const name of ['only-tsx.ts', 'tsx-and-vite.ts', 'register-and-vite.ts']) {
-      writeFileSync(join(tempDir, 'src', name), typescript)
+    for (const name of ['only-tsx', 'stripped', 'tsx-and-vite', 'register-and-vite']) {
+      writeFileSync(join(tempDir, 'src', `${name}.ts`), typescript)
     }
     writeFileSync(
       join(tempDir, 'src/common.cjs'),
@@ -207,8 +207,7 @@ export function neverCalled() {
 }
 export function called() {
   return sep
-}
-`
+}`
     writeFileSync(join(tempDir, 'src/native.mjs'), native)
     writeFileSync(join(tempDir, 'src/native-and-vite.mjs'), native)
     writeFileSync(
@@ -223,19 +222,23 @@ import * as registerAndVite from './src/register-and-vite.ts'
 import * as tsxAndVite from './src/tsx-and-vite.ts'
 const require = createRequire(import.meta.url)
 test('calls one function through each loader', async () => {
-  const options = { enabled: true }
-  expect(tsxAndVite.called(options)).toBe('on')
-  expect(registerAndVite.called(options)).toBe('on')
+  expect(tsxAndVite.called({ enabled: true })).toBe('on')
+  expect(registerAndVite.called({ enabled: true })).toBe('on')
+  const options = { enabled: false }
   nativeAndVite.called()
   require('./src/common.cjs').called()
   require('./src/native.mjs').called()
   require('./src/native-and-vite.mjs').called()
   for (const name of ['only-tsx', 'tsx-and-vite']) {
-    expect((await tsImport('./src/' + name + '.ts', import.meta.url)).called(options)).toBe('on')
+    expect((await tsImport('./src/' + name + '.ts', import.meta.url)).called(options)).toBe('off')
   }
+  expect(require('./src/stripped.ts').called(options)).toBe('off')
   const unregister = register()
-  expect(require('./src/register-and-vite.ts').called(options)).toBe('on')
-  unregister()
+  try {
+    expect(require('./src/register-and-vite.ts').called(options)).toBe('off')
+  } finally {
+    unregister()
+  }
 })
 `,
     )
@@ -245,10 +248,23 @@ test('calls one function through each loader', async () => {
       `
 import { createRequire } from 'node:module'
 import { test } from 'vitest'
+import * as nativeAndVite from './src/native-and-vite.mjs'
 const require = createRequire(import.meta.url)
-test('calls the modules Node.js loaded', () => {
-  require('./src/common.cjs').called()
-  require('./src/native-and-vite.mjs').called()
+test('calls modules loaded by the first file', () => {
+  for (let i = 0; i < 10; i++) require('./src/common.cjs').called()
+  for (let i = 0; i < 10; i++) require('./src/native-and-vite.mjs').called()
+  for (let i = 0; i < 100; i++) nativeAndVite.called()
+})
+`,
+    )
+    writeFileSync(
+      join(tempDir, 'only-tsx.check.ts'),
+      `
+import { expect, test } from 'vitest'
+import { tsImport } from 'tsx/esm/api'
+test('loads through tsx', async () => {
+  const module = await tsImport('./src/only-tsx.ts', import.meta.url)
+  expect(module.called({ enabled: true })).toBe('on')
 })
 `,
     )
@@ -257,32 +273,57 @@ test('calls the modules Node.js loaded', () => {
       `
 import { withMonocartProvider } from '${packageName}'
 export default withMonocartProvider({
-  test: { isolate: false, maxWorkers: 1, coverage: { include: ['src/**/*'] } },
-}, { outputDir: 'coverage', reports: ['lcov'] })
+  test: {
+    include: [process.env.TEST_FILES],
+    isolate: false,
+    maxWorkers: 1,
+    sequence: { sequencer: class {
+      shard(files) { return files }
+      sort(files) { return files.sort((a, b) => a.moduleId.localeCompare(b.moduleId)) }
+    } },
+    coverage: { include: ['src/**/*'], reportsDirectory: 'worker-coverage' },
+  },
+}, { outputDir: 'coverage', reports: ['lcov'], logging: 'debug' })
 `,
     )
-    execFileSync(process.execPath, [join(dependencies, 'vitest/vitest.mjs'), 'run', '--coverage'], {
-      cwd: tempDir,
-      timeout: 25_000,
-    })
+    const run = (testFiles: string) =>
+      execFileSync(
+        process.execPath,
+        [join(dependencies, 'vitest/vitest.mjs'), 'run', '--coverage'],
+        {
+          cwd: tempDir,
+          encoding: 'utf8',
+          env: { ...process.env, TEST_FILES: testFiles },
+          timeout: 25_000,
+        },
+      )
+    const output = run('*.test.ts')
 
-    const lcov = readFileSync(join(tempDir, 'coverage/lcov.info'), 'utf8')
-    const executions = Object.fromEntries(
-      lcov
-        .split('end_of_record\n')
-        .filter(record => record.includes('SF:'))
-        .map(record => [
-          record.match(/^SF:(.*)$/m)?.[1],
-          record.split('\n').filter(line => line.startsWith('FNDA:')),
-        ]),
-    )
-    expect(executions).toEqual({
-      'src/common.cjs': ['FNDA:0,neverCalled', 'FNDA:2,called'],
-      'src/native-and-vite.mjs': ['FNDA:0,neverCalled', 'FNDA:3,called'],
-      'src/native.mjs': ['FNDA:0,neverCalled', 'FNDA:1,called'],
-      'src/register-and-vite.ts': ['FNDA:0,neverCalled', 'FNDA:1,called'],
-      'src/tsx-and-vite.ts': ['FNDA:0,neverCalled', 'FNDA:1,called'],
+    const report = join(tempDir, 'coverage/lcov.info')
+    const records = readFileSync(report, 'utf8')
+      .split('end_of_record\n')
+      .filter(record => record.includes('SF:'))
+      .map(record => record.split('\n'))
+      .sort(([a = ''], [b = '']) => a.localeCompare(b))
+    // Only the calls through Vite, which take the first branch, count for the TypeScript files.
+    const throughVite = ['FNDA:0,neverCalled', 'FNDA:1,called', 'DA:4,0', 'DA:8,1']
+    const branches = ['BRDA:4,0,0,0', 'BRDA:4,0,1,0', 'BRDA:8,1,0,1', 'BRDA:8,1,1,0']
+    const expected = [
+      ['SF:src/common.cjs', 'FNDA:0,neverCalled', 'FNDA:11,called', 'DA:2,0', 'DA:5,11'],
+      ['SF:src/native-and-vite.mjs', 'FNDA:0,neverCalled', 'FNDA:112,called', 'DA:3,0', 'DA:6,112'],
+      ['SF:src/native.mjs', 'FNDA:0,neverCalled', 'FNDA:1,called', 'DA:3,0', 'DA:6,1'],
+      ['SF:src/register-and-vite.ts', ...throughVite, ...branches],
+      ['SF:src/tsx-and-vite.ts', ...throughVite, ...branches],
+    ]
+    expect(records).toHaveLength(expected.length)
+    expected.forEach((lines, index) => {
+      expect(records[index]).toEqual(expect.arrayContaining(lines))
     })
+    expect(output).toMatch(/Left out .*only-tsx\.ts/)
+
+    // A run with nothing to report must not leave the previous report in place.
+    run('only-tsx.check.ts')
+    expect(existsSync(report)).toBe(false)
   })
 
   test('should integrate with Vitest browser mode and generate coverage', async ({ page }) => {

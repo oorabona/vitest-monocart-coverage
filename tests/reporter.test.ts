@@ -23,7 +23,7 @@ vi.mock('node:fs')
 vi.mock('monocart-coverage-reports', () => ({
   default: vi.fn().mockImplementation(() => ({
     add: vi.fn().mockResolvedValue(undefined),
-    generate: vi.fn().mockResolvedValue(undefined),
+    generate: vi.fn().mockResolvedValue({}),
   })),
 }))
 
@@ -134,7 +134,7 @@ describe('MonocartReporter', () => {
     const MCR = (await import('monocart-coverage-reports')).default
     const mockMcr = {
       add: vi.fn().mockResolvedValue(undefined),
-      generate: vi.fn().mockResolvedValue(undefined),
+      generate: vi.fn().mockResolvedValue({}),
     }
 
     vi.mocked(MCR).mockImplementation(() => mockMcr as any)
@@ -172,7 +172,7 @@ describe('MonocartReporter', () => {
     const MCR = (await import('monocart-coverage-reports')).default
     const mockMcr = {
       add: vi.fn().mockResolvedValue(undefined),
-      generate: vi.fn().mockResolvedValue(undefined),
+      generate: vi.fn().mockResolvedValue({}),
     }
 
     vi.mocked(MCR).mockImplementation(() => mockMcr as any)
@@ -204,7 +204,7 @@ describe('MonocartReporter', () => {
     const MCR = (await import('monocart-coverage-reports')).default
     const mockMcr = {
       add: vi.fn().mockResolvedValue(undefined),
-      generate: vi.fn().mockResolvedValue(undefined),
+      generate: vi.fn().mockResolvedValue({}),
     }
 
     vi.mocked(MCR).mockImplementation(() => mockMcr as any)
@@ -231,7 +231,7 @@ describe('MonocartReporter', () => {
     const MCR = (await import('monocart-coverage-reports')).default
     const mockMcr = {
       add: vi.fn().mockResolvedValue(undefined),
-      generate: vi.fn().mockResolvedValue(undefined),
+      generate: vi.fn().mockResolvedValue({}),
     }
 
     vi.mocked(MCR).mockImplementation(() => mockMcr as any)
@@ -255,7 +255,7 @@ describe('MonocartReporter', () => {
     const MCR = (await import('monocart-coverage-reports')).default
     const mockMcr = {
       add: vi.fn().mockResolvedValue(undefined),
-      generate: vi.fn().mockResolvedValue(undefined),
+      generate: vi.fn().mockResolvedValue({}),
     }
 
     vi.mocked(MCR).mockImplementation(() => mockMcr as any)
@@ -302,7 +302,7 @@ describe('MonocartReporter', () => {
     const MCR = (await import('monocart-coverage-reports')).default
     const mockMcr = {
       add: vi.fn().mockResolvedValue(undefined),
-      generate: vi.fn().mockResolvedValue(undefined),
+      generate: vi.fn().mockResolvedValue({}),
     }
 
     vi.mocked(MCR).mockImplementation(() => mockMcr as any)
@@ -334,7 +334,7 @@ describe('MonocartReporter', () => {
     const MCR = (await import('monocart-coverage-reports')).default
     const mockMcr = {
       add: vi.fn().mockResolvedValue(undefined),
-      generate: vi.fn().mockResolvedValue(undefined),
+      generate: vi.fn().mockResolvedValue({}),
     }
 
     vi.mocked(MCR).mockImplementation(() => mockMcr as any)
@@ -365,7 +365,7 @@ describe('MonocartReporter', () => {
     const MCR = (await import('monocart-coverage-reports')).default
     const mockMcr = {
       add: vi.fn().mockResolvedValue(undefined),
-      generate: vi.fn().mockResolvedValue(undefined),
+      generate: vi.fn().mockResolvedValue({}),
     }
 
     vi.mocked(MCR).mockImplementation(() => mockMcr as any)

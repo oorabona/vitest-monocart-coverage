@@ -38,29 +38,50 @@ function scriptLength({ functions }: ScriptCoverageWithOffset): number | undefin
   )?.ranges[0]?.endOffset
 }
 
-/** Same URL and script id: another report of one script, from a later test file. */
-function scriptKey({ scriptId, url }: ScriptCoverageWithOffset): string {
-  return `${scriptId} ${url}`
+/**
+ * Find the full report of each script, to recognize it when a later test file in the same worker
+ * reports only the functions it called.
+ */
+function indexCompleteScripts(
+  entries: ScriptCoverageWithOffset[],
+): (entry: ScriptCoverageWithOffset) => ScriptCoverageWithOffset | undefined {
+  const key = ({ scriptId, url }: ScriptCoverageWithOffset) => `${scriptId} ${url}`
+  const scripts = new Map<string, ScriptCoverageWithOffset | undefined>()
+  for (const entry of entries) {
+    const length = scriptLength(entry)
+    if (length === undefined) {
+      continue
+    }
+    const known = scripts.get(key(entry))
+    // Workers number their scripts separately, so one id can name two texts of a file.
+    const ambiguous = scripts.has(key(entry)) && (!known || scriptLength(known) !== length)
+    scripts.set(key(entry), ambiguous ? undefined : entry)
+  }
+  return entry =>
+    scriptLength(entry) === undefined && scripts.has(key(entry)) ? scripts.get(key(entry)) : entry
 }
 
 /**
- * Whether Vitest's module runner evaluated the script, so Vite's text is what V8 measured.
+ * Whether Vitest's module runner evaluated the script, so `code` is what V8 measured.
  *
  * Vitest looks `startOffset` up by file name, so another load of the same file can carry it too.
  */
-function ranThroughVite(script: ScriptCoverageWithOffset): boolean {
+function ranThroughVite(script: ScriptCoverageWithOffset, code: string): boolean {
   const { functions, startOffset = 0 } = script
   const length = scriptLength(script)
   if (length === undefined) {
     return startOffset > 0
   }
-  // Vitest wraps the module in a function that opens before `startOffset` and ends the script.
-  return functions.some(
-    ({ ranges: [range] }) =>
-      range !== undefined &&
-      range.startOffset > 0 &&
-      range.startOffset < startOffset &&
-      range.endOffset === length,
+  // Vitest wraps the code in a function that opens before `startOffset` and ends the script.
+  return (
+    length > startOffset + code.length &&
+    functions.some(
+      ({ ranges: [range] }) =>
+        range !== undefined &&
+        range.startOffset > 0 &&
+        range.startOffset < startOffset &&
+        range.endOffset === length,
+    )
   )
 }
 
@@ -156,12 +177,7 @@ export class MonocartCoverageProvider extends BaseCoverageProvider implements Co
     environment: string,
   ): Promise<void> {
     const usesNodeRunner = project.config.experimental.viteModuleRunner === false
-    const completeScripts = new Map<string, ScriptCoverageWithOffset>()
-    for (const entry of entries) {
-      if (scriptLength(entry) !== undefined) {
-        completeScripts.set(scriptKey(entry), entry)
-      }
-    }
+    const findScript = indexCompleteScripts(entries)
 
     const coverage = []
     for (const entry of entries) {
@@ -173,20 +189,23 @@ export class MonocartCoverageProvider extends BaseCoverageProvider implements Co
         continue
       }
 
-      const script =
-        scriptLength(entry) === undefined ? (completeScripts.get(scriptKey(entry)) ?? entry) : entry
-      if (!usesNodeRunner && !ranThroughVite(script)) {
-        const source = await readFile(filename, 'utf8').catch(() => undefined)
+      const script = findScript(entry)
+      const transformed =
+        usesNodeRunner || script?.startOffset
+          ? await this.transformFile(filename, project, environment)
+          : null
+      if (!usesNodeRunner && !(script && transformed && ranThroughVite(script, transformed.code))) {
+        const length = script && scriptLength(script)
+        const source =
+          length === undefined ? undefined : await readFile(filename, 'utf8').catch(() => undefined)
         // Node.js runs plain JavaScript as it is on disk. Any other text is unknown here.
-        if (source !== undefined && source.length === scriptLength(script)) {
+        if (source !== undefined && source.length === length) {
           coverage.push({ ...entry, scriptOffset: 0, source })
         } else {
           this.logger.debug(`[provider] Left out ${entry.url}: the text that ran is unavailable`)
         }
         continue
       }
-
-      const transformed = await this.transformFile(filename, project, environment)
       if (!transformed) {
         continue
       }

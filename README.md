@@ -17,7 +17,7 @@ Architecturally speaking, it is not a full stack coverage provider but instead i
 
 - 🚀 **Direct V8 Integration**: Intercepts raw V8 coverage data before Istanbul conversion
 - 📊 **Enhanced Reports**: Beautiful HTML reports with detailed coverage visualization
-- 🎯 **Zero Data Loss**: Preserves all V8-specific coverage information
+- 🎯 **Zero Data Loss**: Preserves V8-specific coverage information for every reported module
 - 🔧 **Simple Configuration**: Single Vitest config, no extra setup required
 - 📈 **Console Output**: Detailed coverage metrics in terminal
 - ✅ **Configuration Validation**: Runtime validation of config files with clear error messages
@@ -425,17 +425,19 @@ Browser reports track JavaScript execution. CSS rule coverage is tracked in
 
 ### Code Run by Another Loader
 
-In Node.js mode, a module is reported when its executed text is known:
+V8 reports positions in the text that ran, but not the text. In Node.js mode, a module is reported
+when the provider can find that text:
 
-| How the module was loaded                                                 | In the report                     |
-| ------------------------------------------------------------------------- | --------------------------------- |
-| `import` in a test, through Vite                                          | Yes, with its original source     |
-| Plain JavaScript run by Node.js, for example with `require`               | Yes, as it is on disk             |
-| Any other transform, for example `tsx`, or TypeScript that Node.js strips | No: these executions are left out |
+| How the module was loaded                                                                                | In the report                       |
+| -------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| `import` in a test, through Vite                                                                         | Yes, with its original source       |
+| By Node.js, for example with `require`, when the text that ran has the length of the file                | Yes, with the file as it is on disk |
+| By a loader that changes the length, for example `tsx`, or Node.js itself for TypeScript                 | No                                  |
+| `require` in Vitest's `vmThreads` and `vmForks` pools, or before coverage starts, for example `--import` | No                                  |
 
-A file loaded both ways keeps the executions of the loads that can be reported. To cover a module
-that a test loads with `tsx`, import it in a test through Vite. Set `logging: 'debug'` to list the
-scripts left out.
+A file loaded in several ways keeps the executions that can be reported. To cover a module that a
+test loads with `tsx`, import it in a test through Vite. Set `logging: 'debug'` to list the scripts
+left out.
 
 With Vitest's `experimental.viteModuleRunner: false`, coverage uses the text Vitest derives from
 each file, and modules run by another loader are not detected.
