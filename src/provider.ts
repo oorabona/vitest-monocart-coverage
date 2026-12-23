@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { isAbsolute, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { CoverageMap } from 'istanbul-lib-coverage'
@@ -28,6 +29,59 @@ import type {
 // RawCoverage is also not exported, so we define a minimal version here
 interface RawCoverage {
   result: ScriptCoverageWithOffset[]
+}
+
+/** Length of a script, known only when V8 reports its top-level function. */
+function scriptLength({ functions }: ScriptCoverageWithOffset): number | undefined {
+  return functions.find(
+    ({ functionName, ranges }) => functionName === '' && ranges[0]?.startOffset === 0,
+  )?.ranges[0]?.endOffset
+}
+
+/**
+ * Find the full report of each script, to recognize it when a later test file in the same worker
+ * reports only the functions it called.
+ */
+function indexCompleteScripts(
+  entries: ScriptCoverageWithOffset[],
+): (entry: ScriptCoverageWithOffset) => ScriptCoverageWithOffset | undefined {
+  const key = ({ scriptId, url }: ScriptCoverageWithOffset) => `${scriptId} ${url}`
+  const scripts = new Map<string, ScriptCoverageWithOffset | undefined>()
+  for (const entry of entries) {
+    const length = scriptLength(entry)
+    if (length === undefined) {
+      continue
+    }
+    const known = scripts.get(key(entry))
+    // Workers number their scripts separately, so one id can name two texts of a file.
+    const ambiguous = scripts.has(key(entry)) && (!known || scriptLength(known) !== length)
+    scripts.set(key(entry), ambiguous ? undefined : entry)
+  }
+  return entry =>
+    scriptLength(entry) === undefined && scripts.has(key(entry)) ? scripts.get(key(entry)) : entry
+}
+
+/**
+ * Whether Vitest's module runner evaluated the script, so `code` is what V8 measured.
+ *
+ * Vitest looks `startOffset` up by file name, so another load of the same file can carry it too.
+ */
+function ranThroughVite(script: ScriptCoverageWithOffset, code: string): boolean {
+  const { functions, startOffset = 0 } = script
+  const length = scriptLength(script)
+  // Vitest wraps the code in an unnamed function that opens before `startOffset` and ends the script.
+  return (
+    length !== undefined &&
+    length > startOffset + code.length &&
+    functions.some(
+      ({ functionName, ranges: [range] }) =>
+        functionName === '' &&
+        range !== undefined &&
+        range.startOffset > 0 &&
+        range.startOffset < startOffset &&
+        range.endOffset === length,
+    )
+  )
 }
 
 /**
@@ -121,6 +175,9 @@ export class MonocartCoverageProvider extends BaseCoverageProvider implements Co
     project: TestProject,
     environment: string,
   ): Promise<void> {
+    const usesNodeRunner = project.config.experimental.viteModuleRunner === false
+    const findScript = usesNodeRunner ? undefined : indexCompleteScripts(entries)
+
     const coverage = []
     for (const entry of entries) {
       if (!entry.url.startsWith('file:')) {
@@ -131,7 +188,23 @@ export class MonocartCoverageProvider extends BaseCoverageProvider implements Co
         continue
       }
 
-      const transformed = await this.transformFile(filename, project, environment)
+      const script = findScript?.(entry)
+      const transformed =
+        usesNodeRunner || script?.startOffset
+          ? await this.transformFile(filename, project, environment)
+          : null
+      if (!usesNodeRunner && !(script && transformed && ranThroughVite(script, transformed.code))) {
+        const length = script && scriptLength(script)
+        const source =
+          length === undefined ? undefined : await readFile(filename, 'utf8').catch(() => undefined)
+        // Node.js runs plain JavaScript as it is on disk. Any other text is unknown here.
+        if (source !== undefined && source.length === length) {
+          coverage.push({ ...entry, scriptOffset: 0, source })
+        } else {
+          this.logger.debug(`[provider] Left out ${entry.url}: the text that ran is unavailable`)
+        }
+        continue
+      }
       if (!transformed) {
         continue
       }

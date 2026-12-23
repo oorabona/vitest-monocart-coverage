@@ -103,9 +103,19 @@ export class MonocartReporter {
       // At this point MCR has all collected coverage data so we can just call generate
       // But for the sake of typeness we have to assume that mcr may be null here
       // biome-ignore lint/style/noNonNullAssertion: we want it to fail if reporter is not set
-      await this.mcr!.generate()
+      const results = await this.mcr!.generate()
 
       const { outputDir } = this.config
+      if (!results) {
+        // Monocart returns before its own cleaning when it has no data.
+        const fsModule = 'node:fs'
+        const { existsSync } = await import(/* @vite-ignore */ fsModule)
+        if (this.reportOptions.clean !== false && existsSync(outputDir)) {
+          this.mcr?.clean()
+        }
+        this.logger.warn('No coverage data to report')
+        return
+      }
       this.logger.info(`Monocart coverage report generated in: ${outputDir}`)
     } catch (error) {
       this.logger.error(`Failed to generate Monocart coverage report: ${error}`)

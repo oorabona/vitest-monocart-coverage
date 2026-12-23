@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -115,7 +116,7 @@ describe('MonocartCoverageProvider', () => {
     const url = pathToFileURL(filename).href
     const untransformed = pathToFileURL(resolve(root, 'src/untransformed.ts')).href
     const excluded = pathToFileURL(resolve(root, 'tests/excluded.ts')).href
-    const project = { config: { root } } as TestProject
+    const project = { config: { root, experimental: {} } } as TestProject
     const map = {
       version: 3 as const,
       sources: ['branch.ts'],
@@ -123,9 +124,15 @@ describe('MonocartCoverageProvider', () => {
       names: [],
       mappings: 'AAAA',
     }
+    // What V8 measures for the 23 characters above inside Vitest's module wrapper.
+    const functions = [
+      { functionName: '', ranges: [{ startOffset: 0, endOffset: 36, count: 1 }] },
+      { functionName: '', ranges: [{ startOffset: 5, endOffset: 36, count: 1 }] },
+    ]
     const entries = [
-      { url, startOffset: 0, functions: [] },
-      { url: untransformed, functions: [] },
+      { url, startOffset: 10, functions },
+      { url: untransformed, startOffset: 10, functions },
+      { url: pathToFileURL(resolve(root, 'src/required.cjs')).href, startOffset: 0, functions: [] },
       { url: excluded, functions: [] },
       { url: 'node:internal/errors', functions: [] },
     ]
@@ -153,11 +160,150 @@ describe('MonocartCoverageProvider', () => {
     expect(reporter.addCoverageData).toHaveBeenCalledExactlyOnceWith([
       {
         url,
-        startOffset: 0,
-        scriptOffset: 0,
-        functions: [],
+        startOffset: 10,
+        scriptOffset: 10,
+        functions,
         source: 'export const branch = 1',
         sourceMap: { ...map, sourceRoot: pathToFileURL(`${resolve(root, 'src')}/`).href },
+      },
+    ])
+  })
+
+  it('reports an incomplete script only with the one text its script id and URL stand for', async () => {
+    const root = resolve('coverage-fixture')
+    const url = pathToFileURL(resolve(root, 'src/shared.ts')).href
+    const otherUrl = pathToFileURL(resolve(root, 'src/other.ts')).href
+    const complete = (length: number, scriptUrl = url, functionName = '') => ({
+      scriptId: '7',
+      url: scriptUrl,
+      startOffset: 10,
+      functions: [
+        { functionName: '', ranges: [{ startOffset: 0, endOffset: length, count: 1 }] },
+        { functionName, ranges: [{ startOffset: 5, endOffset: length, count: 1 }] },
+      ],
+    })
+    const later = {
+      scriptId: '7',
+      url,
+      startOffset: 10,
+      functions: [
+        { functionName: 'called', ranges: [{ startOffset: 12, endOffset: 20, count: 1 }] },
+      ],
+    }
+    const generate = async (entries: object[]) => {
+      const reporter = { addCoverageData: vi.fn() }
+      ;(provider as any).reporter = reporter
+      vi.spyOn(provider, 'readCoverageFiles').mockImplementation(
+        async ({ onFileRead, onFinished }) => {
+          onFileRead({ result: entries } as Parameters<typeof onFileRead>[0])
+          await onFinished({ config: { root, experimental: {} } } as TestProject, 'ssr')
+        },
+      )
+      await provider.generateCoverage({ allTestsRun: true })
+      return reporter.addCoverageData.mock.calls.flat(2).map(entry => entry.functions.length)
+    }
+    await provider.initialize(mockCtx as Vitest)
+    provider.options.include = ['**/src/**']
+    vi.spyOn(provider, 'transformFile').mockResolvedValue({
+      code: 'export {}',
+      map: null,
+    } as unknown as Awaited<ReturnType<typeof provider.transformFile>>)
+
+    expect(await generate([complete(30), later])).toEqual([2, 1])
+    expect(await generate([complete(30), complete(30), later])).toEqual([2, 2, 1])
+    expect(await generate([complete(30), complete(40, otherUrl), later])).toEqual([2, 2, 1])
+    expect(await generate([complete(30), complete(40), later])).toEqual([2, 2])
+    expect(await generate([complete(30), complete(40), complete(30), later])).toEqual([2, 2, 2])
+    // Vitest looks offsets up by file name: this one may belong to another load of the file.
+    expect(await generate([later])).toEqual([])
+    expect(await generate([complete(30), { ...later, scriptId: '8' }])).toEqual([2])
+    // A function of the file's own that ends the script is not Vitest's wrapper.
+    expect(await generate([complete(30, url, 'last')])).toEqual([])
+  })
+
+  it('leaves out a script whose file is gone and still reports the others', async () => {
+    const { length } = readFileSync(resolve('package.json'), 'utf8')
+    const present = pathToFileURL(resolve('package.json')).href
+    const missing = pathToFileURL(resolve('removed-during-the-run.cjs')).href
+    const functions = [
+      { functionName: '', ranges: [{ startOffset: 0, endOffset: length, count: 1 }] },
+    ]
+    await provider.initialize(mockCtx as Vitest)
+    provider.options.include = ['**/*']
+    const reporter = { addCoverageData: vi.fn() }
+    ;(provider as any).reporter = reporter
+    vi.spyOn(provider, 'readCoverageFiles').mockImplementation(
+      async ({ onFileRead, onFinished }) => {
+        onFileRead({
+          result: [
+            { scriptId: '1', url: missing, startOffset: 0, functions },
+            { scriptId: '2', url: present, startOffset: 0, functions },
+          ],
+        } as Parameters<typeof onFileRead>[0])
+        await onFinished(
+          { config: { root: process.cwd(), experimental: {} } } as TestProject,
+          'ssr',
+        )
+      },
+    )
+
+    await provider.generateCoverage({ allTestsRun: true })
+
+    expect(reporter.addCoverageData.mock.calls.flat(2).map(({ url }) => url)).toEqual([present])
+  })
+
+  it("reports Vitest's text for scripts run without the Vite module runner", async () => {
+    const root = resolve('coverage-fixture')
+    const url = pathToFileURL(resolve(root, 'src/stripped.ts')).href
+    const functions = [
+      { functionName: '', ranges: [{ startOffset: 0, endOffset: 40, count: 1 }] },
+      { functionName: 'called', ranges: [{ startOffset: 7, endOffset: 24, count: 1 }] },
+    ]
+    // V8's later reports in one worker have no top-level function.
+    const later = { url, startOffset: 0, functions: functions.slice(1) }
+    await provider.initialize(mockCtx as Vitest)
+    provider.options.include = ['**/src/**']
+    const reporter = { addCoverageData: vi.fn() }
+    ;(provider as any).reporter = reporter
+    vi.spyOn(provider, 'transformFile').mockResolvedValue({
+      code: 'export function called() {}',
+      map: null,
+    } as unknown as Awaited<ReturnType<typeof provider.transformFile>>)
+    vi.spyOn(provider, 'readCoverageFiles').mockImplementation(
+      async ({ onFileRead, onFinished }) => {
+        onFileRead({ result: [{ url, startOffset: 0, functions }, later] } as Parameters<
+          typeof onFileRead
+        >[0])
+        await onFinished(
+          { config: { root, experimental: { viteModuleRunner: false } } } as TestProject,
+          'ssr',
+        )
+      },
+    )
+
+    await provider.generateCoverage({ allTestsRun: true })
+
+    expect(reporter.addCoverageData).toHaveBeenCalledExactlyOnceWith([
+      {
+        url,
+        startOffset: 0,
+        scriptOffset: 0,
+        functions: [
+          { functionName: '', ranges: [{ startOffset: 0, endOffset: 40, count: 1 }] },
+          { functionName: 'called', ranges: [{ startOffset: 7, endOffset: 24, count: 1 }] },
+        ],
+        source: 'export function called() {}',
+        sourceMap: undefined,
+      },
+      {
+        url,
+        startOffset: 0,
+        scriptOffset: 0,
+        functions: [
+          { functionName: 'called', ranges: [{ startOffset: 7, endOffset: 24, count: 1 }] },
+        ],
+        source: 'export function called() {}',
+        sourceMap: undefined,
       },
     ])
   })

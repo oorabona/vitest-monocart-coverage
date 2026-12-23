@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Require Node.js 22 or later and build with tsup 9. On the Node.js 22 line, building from source requires Node.js 22.18 or later.
 
+### Fixed
+
+- Stop reporting executions on the wrong lines for modules that Vite did not run, such as modules loaded with `tsx`, `require` or a child process ([#78](https://github.com/oorabona/vitest-monocart-coverage/issues/78)). A script that Node.js ran is reported when V8 measured its full length and the file on disk has the same length. Other scripts, such as the output of `tsx`, are left out of the report.
+- Remove the previous report when Monocart receives no coverage and its output is outside Vitest's coverage directory.
+
 ## [4.0.0] - 2026-12-16
 
 ### Changed

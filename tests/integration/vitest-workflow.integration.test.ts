@@ -21,6 +21,44 @@ declare global {
   }
 }
 
+const packageName = '@oorabona/vitest-monocart-coverage'
+
+/** Link the provider and its runner into a project; returns the runner's node_modules. */
+function installProvider(projectDir: string): string {
+  const workspace = process.cwd()
+  const consumer = process.env.MONOCART_TEST_CONSUMER
+  const dependencies = join(consumer || workspace, 'node_modules')
+  const fixtureModules = join(projectDir, 'node_modules')
+  const runnerDependencies = [
+    'vitest',
+    'vite',
+    '@vitest/browser',
+    '@vitest/browser-playwright',
+    '@vitest/coverage-v8',
+  ]
+  if (consumer) {
+    runnerDependencies.push('@opentelemetry/api')
+  }
+  for (const dependency of runnerDependencies) {
+    const link = join(fixtureModules, dependency)
+    mkdirSync(dirname(link), { recursive: true })
+    symlinkSync(join(dependencies, dependency), link, 'junction')
+  }
+  for (const dependency of ['monocart-coverage-reports', 'picomatch', 'zod']) {
+    symlinkSync(
+      join(workspace, 'node_modules', dependency),
+      join(fixtureModules, dependency),
+      'junction',
+    )
+  }
+  const providerPackage = consumer ? join(dependencies, packageName) : workspace
+  const fixturePackage = join(fixtureModules, packageName)
+  mkdirSync(fixturePackage, { recursive: true })
+  cpSync(join(providerPackage, 'package.json'), join(fixturePackage, 'package.json'))
+  cpSync(join(providerPackage, 'dist'), join(fixturePackage, 'dist'), { recursive: true })
+  return dependencies
+}
+
 test.describe('Vitest Workflow Integration Tests', () => {
   let tempDir: string
 
@@ -36,38 +74,7 @@ test.describe('Vitest Workflow Integration Tests', () => {
 
   for (const mode of ['Node', 'Node with separate output', 'Chromium']) {
     test(`reports original TypeScript lines and branches in ${mode}`, () => {
-      const workspace = process.cwd()
-      const consumer = process.env.MONOCART_TEST_CONSUMER
-      const dependencies = join(consumer || workspace, 'node_modules')
-      const fixtureModules = join(tempDir, 'node_modules')
-      const packageName = '@oorabona/vitest-monocart-coverage'
-      const runnerDependencies = [
-        'vitest',
-        'vite',
-        '@vitest/browser',
-        '@vitest/browser-playwright',
-        '@vitest/coverage-v8',
-      ]
-      if (consumer) {
-        runnerDependencies.push('@opentelemetry/api')
-      }
-      for (const dependency of runnerDependencies) {
-        const link = join(fixtureModules, dependency)
-        mkdirSync(dirname(link), { recursive: true })
-        symlinkSync(join(dependencies, dependency), link, 'junction')
-      }
-      for (const dependency of ['monocart-coverage-reports', 'picomatch', 'zod']) {
-        symlinkSync(
-          join(workspace, 'node_modules', dependency),
-          join(fixtureModules, dependency),
-          'junction',
-        )
-      }
-      const providerPackage = consumer ? join(dependencies, packageName) : workspace
-      const fixturePackage = join(fixtureModules, packageName)
-      mkdirSync(fixturePackage, { recursive: true })
-      cpSync(join(providerPackage, 'package.json'), join(fixturePackage, 'package.json'))
-      cpSync(join(providerPackage, 'dist'), join(fixturePackage, 'dist'), { recursive: true })
+      const dependencies = installProvider(tempDir)
 
       mkdirSync(join(tempDir, 'src'))
       writeFileSync(join(tempDir, 'package.json'), '{"type":"module"}')
@@ -160,6 +167,177 @@ export default ${helper}({
       }
     })
   }
+
+  test('reports original TypeScript lines and branches only for the text that ran', () => {
+    const dependencies = installProvider(tempDir)
+    symlinkSync(
+      join(process.cwd(), 'node_modules/tsx'),
+      join(tempDir, 'node_modules/tsx'),
+      'junction',
+    )
+    mkdirSync(join(tempDir, 'src'))
+    writeFileSync(join(tempDir, 'package.json'), '{"type":"module"}')
+    const typescript = `type Options = { readonly enabled: boolean }
+
+export function neverCalled(options: Options): string {
+  return options.enabled ? 'on' : 'off'
+}
+
+export function called(options: Options): string {
+  return options.enabled ? 'on' : 'off'
+}
+`
+    for (const name of ['only-tsx', 'stripped', 'tsx-and-vite', 'register-and-vite']) {
+      writeFileSync(join(tempDir, 'src', `${name}.ts`), typescript)
+    }
+    writeFileSync(
+      join(tempDir, 'src/common.cjs'),
+      `function neverCalled() {
+  return 'never'
+}
+function called() {
+  return 'called'
+}
+module.exports = { neverCalled, called }
+`,
+    )
+    const native = `import { sep } from 'node:path'
+export function neverCalled() {
+  return sep
+}
+export function called() {
+  return sep
+}`
+    writeFileSync(join(tempDir, 'src/native.mjs'), native)
+    writeFileSync(join(tempDir, 'src/native-and-vite.mjs'), native)
+    writeFileSync(
+      join(tempDir, 'loaders.test.ts'),
+      `
+import { createRequire } from 'node:module'
+import { expect, test } from 'vitest'
+import { register } from 'tsx/cjs/api'
+import { tsImport } from 'tsx/esm/api'
+import * as nativeAndVite from './src/native-and-vite.mjs'
+import * as registerAndVite from './src/register-and-vite.ts'
+import * as tsxAndVite from './src/tsx-and-vite.ts'
+const require = createRequire(import.meta.url)
+test('calls one function through each loader', async () => {
+  expect(tsxAndVite.called({ enabled: true })).toBe('on')
+  expect(registerAndVite.called({ enabled: true })).toBe('on')
+  const options = { enabled: false }
+  nativeAndVite.called()
+  require('./src/common.cjs').called()
+  require('./src/native.mjs').called()
+  require('./src/native-and-vite.mjs').called()
+  for (const name of ['only-tsx', 'tsx-and-vite']) {
+    expect((await tsImport('./src/' + name + '.ts', import.meta.url)).called(options)).toBe('off')
+  }
+  expect(require('./src/stripped.ts').called(options)).toBe('off')
+  const unregister = register()
+  try {
+    expect(require('./src/register-and-vite.ts').called(options)).toBe('off')
+  } finally {
+    unregister()
+  }
+})
+`,
+    )
+    // V8 reports these scripts again without their top-level function: both files share a worker.
+    writeFileSync(
+      join(tempDir, 'same-worker.test.ts'),
+      `
+import { createRequire } from 'node:module'
+import { test } from 'vitest'
+import * as nativeAndVite from './src/native-and-vite.mjs'
+const require = createRequire(import.meta.url)
+test('calls modules loaded by the first file', () => {
+  for (let i = 0; i < 10; i++) require('./src/common.cjs').called()
+  for (let i = 0; i < 10; i++) require('./src/native-and-vite.mjs').called()
+  for (let i = 0; i < 100; i++) nativeAndVite.called()
+})
+`,
+    )
+    writeFileSync(
+      join(tempDir, 'only-tsx.check.ts'),
+      `
+import { expect, test } from 'vitest'
+import { tsImport } from 'tsx/esm/api'
+test('loads through tsx', async () => {
+  const module = await tsImport('./src/only-tsx.ts', import.meta.url)
+  expect(module.called({ enabled: true })).toBe('on')
+})
+`,
+    )
+    writeFileSync(
+      join(tempDir, 'vitest.config.mjs'),
+      `
+import { withMonocartProvider } from '${packageName}'
+export default withMonocartProvider({
+  test: {
+    include: [process.env.TEST_FILES],
+    isolate: false,
+    maxWorkers: 1,
+    sequence: { sequencer: class {
+      shard(files) { return files }
+      sort(files) { return files.sort((a, b) => a.moduleId.localeCompare(b.moduleId)) }
+    } },
+    coverage: { include: ['src/**/*'], reportsDirectory: 'worker-coverage' },
+  },
+}, { outputDir: 'coverage', reports: ['lcov'], logging: 'debug' })
+`,
+    )
+    const run = (testFiles: string) =>
+      execFileSync(
+        process.execPath,
+        [join(dependencies, 'vitest/vitest.mjs'), 'run', '--coverage'],
+        {
+          cwd: tempDir,
+          encoding: 'utf8',
+          env: { ...process.env, TEST_FILES: testFiles },
+          timeout: 25_000,
+        },
+      )
+    const output = run('*.test.ts')
+
+    const report = join(tempDir, 'coverage/lcov.info')
+    const records = readFileSync(report, 'utf8')
+      .split('end_of_record\n')
+      .filter(record => record.includes('SF:'))
+      .map(record => record.split('\n'))
+      .sort(([a = ''], [b = '']) => a.localeCompare(b))
+    // Only the calls through Vite, which take the first branch, count for the TypeScript files.
+    const throughVite = [
+      'FNDA:0,neverCalled',
+      'FNDA:1,called',
+      'DA:3,0',
+      'DA:4,0',
+      'DA:7,1',
+      'DA:8,1',
+    ]
+    const branches = ['BRDA:4,0,0,0', 'BRDA:4,0,1,0', 'BRDA:8,1,0,1', 'BRDA:8,1,1,0']
+    const expected = [
+      ['SF:src/common.cjs', 'FNDA:0,neverCalled', 'FNDA:11,called', 'DA:2,0', 'DA:5,11'],
+      ['SF:src/native-and-vite.mjs', 'FNDA:0,neverCalled', 'FNDA:112,called', 'DA:3,0', 'DA:6,112'],
+      ['SF:src/native.mjs', 'FNDA:0,neverCalled', 'FNDA:1,called', 'DA:3,0', 'DA:6,1'],
+      ['SF:src/register-and-vite.ts', ...throughVite, ...branches],
+      ['SF:src/tsx-and-vite.ts', ...throughVite, ...branches],
+    ]
+    expect(records).toHaveLength(expected.length)
+    expected.forEach((lines, index) => {
+      expect(records[index]).toEqual(expect.arrayContaining(lines))
+    })
+    for (const record of records.slice(3)) {
+      expect(record.filter(line => /^(FNDA|DA|BRDA):/.test(line))).toEqual([
+        ...throughVite,
+        ...branches,
+      ])
+    }
+    expect(output).toMatch(/Left out .*only-tsx\.ts/)
+
+    // A run with nothing to report must not leave the previous report in place.
+    run('only-tsx.check.ts')
+    expect(existsSync(report)).toBe(false)
+  })
 
   test('should integrate with Vitest browser mode and generate coverage', async ({ page }) => {
     // Create a minimal project structure
