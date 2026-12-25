@@ -93,7 +93,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.2.3",
-    "@oorabona/release-it-preset": "1.0.0-rc.2",
+    "@oorabona/release-it-preset": "1.5.2",
     "@playwright/test": "^1.55.0",
     "@types/istanbul-lib-coverage": "^2.0.6",
     "@types/node": "^24.3.1",
